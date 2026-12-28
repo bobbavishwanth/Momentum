@@ -124,7 +124,10 @@ class PlanningTests(unittest.TestCase):
             with app.state.db.connection() as conn:
                 row=conn.execute("SELECT title,recurrence_id FROM tasks WHERE id='task-original'").fetchone()
                 self.assertEqual(row["title"],"Existing task");self.assertIsNone(row["recurrence_id"])
-                self.assertEqual(conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0],7)
+                self.assertEqual(
+                    {row[0] for row in conn.execute("SELECT version FROM schema_migrations")},
+                    {path.name for path in (Path(__file__).resolve().parents[1] / "migrations").glob("*.sql")},
+                )
 
 
     def test_simultaneous_generators_do_not_duplicate(self):

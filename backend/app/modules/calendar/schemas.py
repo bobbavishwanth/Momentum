@@ -1,10 +1,28 @@
 from datetime import datetime,UTC,timedelta
+import re
+from typing import Annotated
 from pydantic import BaseModel,ConfigDict,Field,field_validator,model_validator
 
 def normalize(value):
     if value.tzinfo is None or value.utcoffset() is None:
         raise ValueError("Time must include a time zone offset")
-    return value.astimezone(UTC).replace(microsecond=0)
+    try:
+        return value.astimezone(UTC).replace(microsecond=0)
+    except OverflowError as exc:
+        raise ValueError("Time is out of range") from exc
+
+def iso_time(value: str) -> datetime:
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]+)?)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])", value):
+        raise ValueError("Time must be an ISO date and time with a time zone offset")
+    return normalize(datetime.fromisoformat(value))
+
+def validate_range(start: datetime, end: datetime, max_duration: timedelta, message: str) -> None:
+    if not timedelta(0) < end - start <= max_duration:
+        raise ValueError(message)
+
+CALENDAR_RANGE_MESSAGE = "Choose a positive calendar range of at most 62 days"
+BLOCK_DURATION_MESSAGE = "A time block must last between 1 second and 24 hours"
+Color = Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$", min_length=7, max_length=7)]
 
 class BlockInput(BaseModel):
     model_config=ConfigDict(extra="forbid")
@@ -13,6 +31,7 @@ class BlockInput(BaseModel):
     task_id:str|None=Field(default=None,max_length=100)
     start_at:datetime
     end_at:datetime
+    color:Color|None=None
 
     @field_validator("title")
     @classmethod
@@ -26,8 +45,7 @@ class BlockInput(BaseModel):
 
     @model_validator(mode="after")
     def validate_duration(self):
-        if not timedelta(0)<self.end_at-self.start_at<=timedelta(hours=24):
-            raise ValueError("A time block must last between 1 second and 24 hours")
+        validate_range(self.start_at,self.end_at,timedelta(hours=24),BLOCK_DURATION_MESSAGE)
         return self
 
 class BlockResponse(BlockInput):

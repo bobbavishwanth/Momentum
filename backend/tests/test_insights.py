@@ -182,5 +182,8 @@ class InsightsTests(unittest.TestCase):
                 self.assertEqual(report["summary"]["legacy_focus_seconds"],120)
             with db.connection() as conn:
                 self.assertEqual(conn.execute("SELECT elapsed_seconds FROM focus_segments WHERE session_id='active'").fetchone()[0],180)
-                self.assertEqual(conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0],7)
+                self.assertEqual(
+                    {row[0] for row in conn.execute("SELECT version FROM schema_migrations")},
+                    {path.name for path in (Path(__file__).resolve().parents[1] / "migrations").glob("*.sql")},
+                )
                 self.assertEqual(conn.execute("PRAGMA foreign_key_check").fetchall(),[])

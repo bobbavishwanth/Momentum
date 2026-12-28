@@ -195,5 +195,8 @@ class ExecutionTests(unittest.TestCase):
             with db.connection() as conn:
                 self.assertEqual(conn.execute("SELECT task_id FROM time_blocks WHERE id='block'").fetchone()[0],"task")
                 self.assertEqual(conn.execute("SELECT title FROM tasks WHERE id='task'").fetchone()[0],"Keep")
-                self.assertEqual(conn.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0],7)
+                self.assertEqual(
+                    {row[0] for row in conn.execute("SELECT version FROM schema_migrations")},
+                    {path.name for path in (Path(__file__).resolve().parents[1] / "migrations").glob("*.sql")},
+                )
                 self.assertEqual(conn.execute("PRAGMA foreign_key_check").fetchall(),[])

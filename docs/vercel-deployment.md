@@ -17,3 +17,5 @@ Momentum uses two Vercel projects from the same private GitHub repository.
 5. Test registration, sign-in, creating and editing tasks, subtasks, resources and focus sessions. Confirm persistence after a new deployment.
 
 Use a fresh database; local personal tasks are not uploaded. Keep the deployment access-restricted during testing. The application still needs production authentication hardening (including login throttling and account recovery) before unrestricted public access. A private GitHub repository alone does not make the deployed website private.
+
+For optional Google Calendar import, configure the OAuth redirect and API project variables in [Google Calendar import](google-calendar-import.md).

@@ -20,7 +20,7 @@ body{font-family:Inter,"Segoe UI",Arial,sans-serif;font-size:15px}
 .sidebar-top{padding:0 12px 28px}
 .nav-link{font-size:16px;font-weight:400;color:var(--text);border-radius:6px;gap:16px;min-height:40px;padding:9px 13px}
 .nav-link.active{color:var(--text);font-weight:500}
-.nav-link.active svg,.current-day .day-label span{color:var(--accent)}
+.nav-link.active svg{color:var(--accent)}
 .nav-heading{margin:24px 0 4px;font-size:11px;font-weight:500;letter-spacing:.15em;padding-bottom:4px}
 .sidebar-bottom{display:flex;flex-direction:row-reverse;align-items:center;gap:4px;padding-top:16px}
 .sidebar-bottom .nav-link{padding:9px}
@@ -90,8 +90,6 @@ input,select,textarea,.inline-checkbox input,.checkbox-label input{accent-color:
 .timer-ring{padding:4px}
 .timer-face{background:var(--bg)}
 .timer-face strong{font-weight:400}
-.current-day .day-label strong{background:var(--accent);color:var(--bg)}
-.calendar-block{border-left-color:var(--accent)}
 .auth-layout{background:var(--bg);grid-template-columns:54% 46%}
 .auth-story{isolation:isolate;background:#111;color:#faf5ed}
 .auth-story:after{display:none}
@@ -219,7 +217,6 @@ input,select,textarea,.inline-checkbox input,.checkbox-label input{accent-color:
  .editor-page .form-grid { grid-template-columns:minmax(0,1fr) }
  .task-priorities > div { display:grid; grid-template-columns:1fr 1fr }
 }
-@container (max-width:540px) { .editor-page .form-grid:has(input[type=datetime-local]) {grid-template-columns:minmax(0,1fr)} }
 
 .draft-steps { min-width:0; padding:0; margin:0; border:0 }
 .draft-steps legend { font-size:14px; font-weight:500; padding:0 0 7px }

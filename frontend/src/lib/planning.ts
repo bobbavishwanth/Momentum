@@ -1,6 +1,6 @@
 import { localDate, shiftDate, zonedParts, type Priority } from "./tasks";
-export type TimeBlock={id:string;title:string;notes:string;task_id:string|null;start_at:string;end_at:string;created_at:string;updated_at:string};
-export type BlockInput=Pick<TimeBlock,"title"|"notes"|"task_id"|"start_at"|"end_at">;
+export type TimeBlock={id:string;title:string;notes:string;task_id:string|null;start_at:string;end_at:string;color?:string|null;created_at:string;updated_at:string};
+export type BlockInput=Pick<TimeBlock,"title"|"notes"|"task_id"|"start_at"|"end_at"|"color">;
 export type Frequency="daily"|"weekly"|"weekdays";
 export type RecurrenceInput={title:string;description:string;priority:Priority;project_id:string|null;estimated_minutes:number|null;frequency:Frequency;weekdays:number[];start_date:string;end_date:string|null;due_on_occurrence:boolean;active:boolean};
 export type RecurrenceRule=RecurrenceInput&{id:string;created_at:string;updated_at:string};

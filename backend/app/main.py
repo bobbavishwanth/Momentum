@@ -11,6 +11,7 @@ from app.modules.projects.router import router as projects_router
 from app.modules.tasks.router import router as tasks_router
 from app.modules.recurrence.router import router as recurrence_router
 from app.modules.calendar.router import router as calendar_router
+from app.modules.google_calendar.router import router as google_calendar_router
 from app.modules.settings.router import router as settings_router
 from app.modules.execution.router import router as execution_router
 from app.modules.insights.router import router as insights_router
@@ -55,6 +56,7 @@ def create_app(config: Settings = settings) -> FastAPI:
     app.include_router(tasks_router, prefix="/api/v1")
     app.include_router(recurrence_router, prefix="/api/v1")
     app.include_router(calendar_router, prefix="/api/v1")
+    app.include_router(google_calendar_router, prefix="/api/v1")
     app.include_router(settings_router, prefix="/api/v1")
     app.include_router(execution_router, prefix="/api/v1")
     app.include_router(insights_router, prefix="/api/v1")
