@@ -1,0 +1,213 @@
+"use client";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Archive, ArrowLeft, CalendarDays, Check, CheckCircle2, ChevronDown, Circle, Clock, Flag, Folder, ListTodo, MoreHorizontal, Plus, Search, SlidersHorizontal, X, Pencil, Trash2, RotateCcw, AlertCircle, Repeat2 } from "lucide-react";
+import {ResourceEditor,ResourceLinks} from "./task-resources";
+import Link from "next/link";
+import { api } from "@/lib/api";
+import EditorPage,{useEditorRoute,MissingEditor} from "./editor-page";
+import {type TimeBlock,rangeQuery,shortTime} from "@/lib/planning";
+import TodayFocus from "./today-focus";
+import {TodayHabits} from "./habits-workspace";
+import {type Task, type TaskInput, type Project, type ProjectInput, type Priority, type TaskStatus, priorities, priorityLabels, statuses, colors, localDate, relativeDate, prettyDate, completedOn, isOverdue, todayTask, nextDate, sortTasks} from "@/lib/tasks";
+
+type Filter = "active"|"all"|"completed"|"archived";
+type TaskDraft = {task?:Task;parent?:Task;projectId?:string|null;planned?:string|null};
+type ProjectDraft = {project?:Project};
+type Confirmation = {title:string;message:string;action:()=>Promise<void>};
+function message(e:unknown) {return e instanceof Error?e.message:"Something went wrong. Please try again.";}
+
+type DraftStep = {key:number; title:string};
+
+function SubtaskList({rows,change,busy}:{rows:DraftStep[];change:(rows:DraftStep[])=>void;busy:boolean}){
+  const nextKey=useRef(1);
+  const list=useRef<HTMLFieldSetElement>(null);
+  function add(){
+    const key=nextKey.current++;
+    change([...rows,{key,title:""}]);
+    requestAnimationFrame(()=>list.current?.querySelector<HTMLInputElement>(`[data-step="${key}"]`)?.focus());
+  }
+  return <fieldset className="draft-steps" ref={list} disabled={busy}>
+    <legend>Subtasks</legend>
+    {rows.map((row,i)=><div className="draft-step" key={row.key}>
+      <Circle size={15} aria-hidden="true"/>
+      <input data-step={row.key} aria-label={`Subtask ${i+1}`} placeholder="Subtask title"
+        maxLength={200} value={row.title}
+        onChange={e=>change(rows.map(r=>r.key===row.key?{...r,title:e.target.value}:r))}
+        onKeyDown={e=>{
+          if(e.key!=="Enter"||e.nativeEvent.isComposing)return;
+          e.preventDefault();
+          if(i+1<rows.length)list.current?.querySelectorAll("input")[i+1]?.focus();
+          else if(row.title.trim())add();
+        }}/>
+      <button type="button" className="icon-btn" aria-label={`Remove subtask ${i+1}`}
+        onClick={()=>change(rows.filter(r=>r.key!==row.key))}><X size={17}/></button>
+    </div>)}
+    <button className="add-step" type="button" onClick={add}><Plus size={16}/>Add subtask</button>
+  </fieldset>;
+}
+
+function TaskEditor({draft,projects,onClose,onSave}: {draft:TaskDraft;projects:Project[];onClose:()=>void;onSave:(data:TaskInput & {subtasks?:string[]},id?:string)=>Promise<void>}) {
+  const [steps,setSteps]=useState<DraftStep[]>([]);
+  const t=draft.task, child=Boolean(t?.parent_task_id||draft.parent);
+  const [form,setForm]=useState<TaskInput>({resources:t?.resources??[],title:t?.title??"",description:t?.description??"",status:t?.status??"todo",priority:t?.priority??"none",project_id:t?.project_id??draft.parent?.project_id??draft.projectId??null,planned_date:t?.planned_date??draft.planned??null,due_date:t?.due_date??null,estimated_minutes:t?.estimated_minutes??null});
+  const [busy,setBusy]=useState(false),[error,setError]=useState("");
+  function update<K extends keyof TaskInput>(k:K,v:TaskInput[K]){setForm(old=>({...old,[k]:v}));}
+  async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();setBusy(true);setError("");try{await onSave({...form,...(!t&&!child?{subtasks:steps.map(s=>s.title.trim()).filter(Boolean)}:{}),...(draft.parent&&!t?{parent_task_id:draft.parent.id}:{})},t?.id);onClose();}catch(e){setError(message(e));}finally{setBusy(false);}}
+  return <EditorPage title={t?"Edit task":child?"Add subtask":"Add task"} onClose={onClose} busy={busy}>
+    <form className="editor-form task-compose" onSubmit={submit}>
+      <div className="task-writing">
+      {draft.parent&&<p className="muted editor-context">Under {draft.parent.title}</p>}
+      <label>Task title<input autoFocus maxLength={200} required value={form.title} onChange={e=>update("title",e.target.value)} placeholder="What do you need to do?"/></label>
+      <label>Description<textarea rows={6} maxLength={5000} value={form.description} onChange={e=>update("description",e.target.value)} placeholder="Add notes or context (optional)"/></label>
+      <fieldset className="task-priorities"><legend>Priority</legend>
+        <div>{priorities.map(level=><button key={level} type="button" data-level={level}
+          aria-pressed={form.priority===level} onClick={()=>update("priority",level)}>
+          {level==="none"?<Circle size={14}/>:<Flag size={14} fill="currentColor"/>}
+          {level==="none"?"None":priorityLabels[level]}
+        </button>)}</div>
+      </fieldset>
+      {!t&&!child&&<SubtaskList rows={steps} change={setSteps} busy={busy}/>}
+      </div>
+      <div className="task-plan">
+      <label>Status<select value={form.status} onChange={e=>update("status",e.target.value as TaskStatus)}>{Object.entries(statuses).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select></label>
+      <label>Project<select value={form.project_id??""} disabled={child} onChange={e=>update("project_id",e.target.value||null)}><option value="">No project</option>{projects.filter(p=>!p.archived_at||p.id===form.project_id).map(p=><option key={p.id} value={p.id}>{p.name}{p.archived_at?" (archived)":""}</option>)}</select>{child&&<small className="muted">Subtasks inherit their parent's project and schedule.</small>}</label>
+      {!child&&<div className="form-grid"><label>Planned date<input type="date" value={form.planned_date??""} onChange={e=>update("planned_date",e.target.value||null)}/></label><label>Due date<input type="date" value={form.due_date??""} onChange={e=>update("due_date",e.target.value||null)}/></label></div>}
+      <label>Estimated minutes<input type="number" min={1} max={1440} step={1} value={form.estimated_minutes??""} onChange={e=>update("estimated_minutes",e.target.value?Number(e.target.value):null)} placeholder="Optional"/></label>
+      <ResourceEditor items={form.resources} change={items=>update("resources",items)} busy={busy}/>
+      </div>
+      {error&&<p className="error" role="alert">{error}</p>}
+      <div className="editor-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>Cancel</button><button type="submit" className="primary" disabled={busy||!form.title.trim()}>{busy?"Saving…":t?"Save changes":child?"Add subtask":"Create task"}</button></div>
+    </form>
+  </EditorPage>;
+}
+function ProjectEditor({draft,onSave,onClose}:{draft:ProjectDraft;onSave:(data:ProjectInput,id?:string)=>Promise<void>;onClose:()=>void}) {
+  const p=draft.project;
+  const [form,setForm]=useState<ProjectInput>({name:p?.name??"",description:p?.description??"",color:p?.color??colors[0]});
+  const [busy,setBusy]=useState(false),[error,setError]=useState("");
+  async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();setBusy(true);setError("");try{await onSave(form,p?.id);onClose();}catch(e){setError(message(e));}finally{setBusy(false);}}
+  return <EditorPage title={p?"Edit project":"New project"} onClose={onClose} busy={busy}><form onSubmit={submit} className="editor-form">
+    <label>Project name<input required autoFocus maxLength={80} value={form.name} onChange={e=>setForm({...form,name:e.target.value})} placeholder="e.g. Backend development"/></label>
+    <label>Description<textarea rows={3} maxLength={2000} value={form.description} onChange={e=>setForm({...form,description:e.target.value})} placeholder="What is this project about?"/></label>
+    <fieldset className="color-field"><legend>Project color</legend><div className="color-options">{colors.map((c,i)=><button type="button" key={c} aria-label={["Blue","Purple","Green","Amber","Red","Teal","Slate"][i]} aria-pressed={form.color===c} onClick={()=>setForm({...form,color:c})} style={{background:c}}>{form.color===c&&<Check size={18}/>}</button>)}</div></fieldset>
+    {error&&<p className="error" role="alert">{error}</p>}
+    <div className="editor-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>Cancel</button><button className="primary" type="submit" disabled={busy||!form.name.trim()}>{busy?"Saving…":p?"Save changes":"Create project"}</button></div>
+  </form></EditorPage>;
+}
+type TaskActions={edit:(t:Task)=>void;toggle:(t:Task)=>void;subtask:(t:Task)=>void;archive:(t:Task)=>void;remove:(t:Task)=>void;busy:boolean;};
+function TaskRow({task,children,projects,today,actions,sub=false}:{task:Task;children:Task[];projects:Project[];today:string;actions:TaskActions;sub?:boolean}) {
+  const [open,setOpen]=useState(false),[menu,setMenu]=useState(false);
+  const project=projects.find(p=>p.id===task.project_id),done=task.status==="completed",archived=!!task.archived_at;
+  const childCount=children.filter(c=>!c.archived_at).length,childDone=children.filter(c=>!c.archived_at&&c.status==="completed").length;
+  return <div className={"task-item "+(sub?"subtask-item":"")}>
+    <div className="task-row" data-priority={task.priority}>
+      <button className={"task-check "+(done?"checked":"")} disabled={actions.busy||archived} aria-label={done?"Reopen "+task.title:"Complete "+task.title} title={done?"Reopen task":"Complete task"} onClick={()=>actions.toggle(task)}>{done?<Check size={15} strokeWidth={2.7}/>:null}</button>
+      <div className="task-main">
+        <button className={"task-title "+(done?"done":"")} disabled={archived} onClick={()=>actions.edit(task)}>{task.title}</button>
+        <div className="task-meta">
+          {task.status==="in_progress"&&<span className="task-status">In progress</span>}{task.recurrence_id&&<span title="Generated from a recurring rule"><Repeat2 size={12}/>Recurring</span>}
+          {project&&!sub&&<span className="project-label"><i style={{background:project.color}}/>{project.name}</span>}
+          {task.priority!=="none"&&<span className={"priority-label "+task.priority}><Flag size={12}/>{priorityLabels[task.priority]}</span>}
+          {task.planned_date&&<span className={task.planned_date===today?"planned-today":""}><CalendarDays size={12}/>Planned {prettyDate(task.planned_date)}</span>}
+          {task.due_date&&<span className={isOverdue(task,today)?"overdue-label":""}><Clock size={12}/>{task.due_date===today?"Due today":"Due "+prettyDate(task.due_date)}</span>}
+          {task.estimated_minutes&&<span>{task.estimated_minutes} min</span>}
+          {sub&&archived&&<span>Archived subtask</span>}
+        </div>
+        <ResourceLinks items={task.resources}/>
+        {!sub&&children.length>0&&<button className="subtask-toggle" onClick={()=>setOpen(!open)} aria-expanded={open}><ChevronDown size={14} className={open?"rotate":""}/>{childDone}/{childCount} subtasks{children.some(c=>c.archived_at)?" · archived available":""}</button>}
+      </div>
+      <div className="task-actions">
+        {archived?<button className="icon-btn" title="Restore task" aria-label={"Restore "+task.title} disabled={actions.busy} onClick={()=>actions.archive(task)}><RotateCcw size={17}/></button>:!sub&&<button className="icon-btn sub-add" title="Add subtask" aria-label={"Add subtask to "+task.title} disabled={actions.busy} onClick={()=>{setOpen(true);actions.subtask(task);}}><Plus size={18}/></button>}
+        <div className="task-menu-wrap"><button className="icon-btn" aria-label={"Actions for "+task.title} title="Task actions" aria-expanded={menu} onClick={()=>setMenu(!menu)}><MoreHorizontal size={19}/></button>
+          {menu&&<div className="task-menu"><button onClick={()=>{setMenu(false);if(archived)actions.archive(task);else actions.edit(task);}}>{archived?<RotateCcw size={15}/>:<Pencil size={15}/>} {archived?"Restore":"Edit"}</button>{!archived&&<button onClick={()=>{setMenu(false);actions.archive(task);}}><Archive size={15}/>Archive</button>}{!sub&&!archived&&<button onClick={()=>{setMenu(false);setOpen(true);actions.subtask(task);}}><Plus size={15}/>Add subtask</button>}<button className="danger-text" onClick={()=>{setMenu(false);actions.remove(task);}}><Trash2 size={15}/>Delete</button></div>}
+        </div>
+      </div>
+    </div>
+    {open&&children.length>0&&<div className="subtask-list">{children.map(c=><TaskRow key={c.id} task={c} children={[]} projects={projects} today={today} actions={actions} sub/>)}</div>}
+  </div>;
+}
+function TaskGroup({title,tasks,allTasks,projects,today,actions,empty}:{title:string;tasks:Task[];allTasks:Task[];projects:Project[];today:string;actions:TaskActions;empty?:string}) {
+  return <section className="panel task-group" data-group={title}><div className="panel-heading"><h2>{title} <span className="group-count">{tasks.length}</span></h2><ListTodo size={18}/></div>{tasks.length?sortTasks(tasks).map(t=><TaskRow key={t.id} task={t} children={t.parent_task_id?[]:allTasks.filter(c=>c.parent_task_id===t.id)} projects={projects} today={today} actions={actions} sub={!!t.parent_task_id}/>):<div className="task-empty"><div className="empty-icon"><CheckCircle2 size={25}/></div><h3>{empty??"Nothing here yet"}</h3><p>{empty?"Add or plan a task to get started.":"No tasks match this view."}</p></div>}</section>;
+}
+
+export default function TaskWorkspace({section,userName,timezone}:{section:string;userName:string;timezone:string}) {
+  const [tasks,setTasks]=useState<Task[]>([]),[projects,setProjects]=useState<Project[]>([]);
+  const [loading,setLoading]=useState(true),[failure,setFailure]=useState(""),[busy,setBusy]=useState(false);
+  const {page,id,query,open,close}=useEditorRoute();
+  const [showTools,setShowTools]=useState(false);
+  const [search,setSearch]=useState(""),[filter,setFilter]=useState<Filter>(section==="today"?"all":"active"),[priority,setPriority]=useState<Priority|"any">("any");
+  const [selectedProject,setSelectedProject]=useState<string|null>(null),[showArchivedProjects,setShowArchivedProjects]=useState(false);
+  const [today,setToday]=useState(()=>localDate(new Date(),timezone));
+  const [blocks,setBlocks]=useState<TimeBlock[]>([]);
+  async function refresh(){await api("/recurrence-rules/generate","POST",{timezone});const day=localDate(new Date(),timezone);const [ts,ps,bs]=await Promise.all([api<Task[]>("/tasks?include_archived=true"),api<Project[]>("/projects?include_archived=true"),section==="today"?api<TimeBlock[]>("/time-blocks?"+rangeQuery(day,1,timezone)):Promise.resolve([])]);setTasks(ts);setProjects(ps);setBlocks(bs);}
+  function load(){setLoading(true);setFailure("");refresh().catch(e=>setFailure(message(e))).finally(()=>setLoading(false));}
+  useEffect(()=>{setToday(localDate(new Date(),timezone));const timer=setInterval(()=>setToday(localDate(new Date(),timezone)),60000);return()=>clearInterval(timer);},[timezone]);
+  useEffect(()=>{load();},[timezone,section,today]);
+  useEffect(()=>{setFilter(section==="today"?"all":"active");setSearch("");setPriority("any");setSelectedProject(null);},[section]);
+  async function mutate(fn:()=>Promise<unknown>){setBusy(true);setFailure("");try{await fn();try{await refresh();}catch{setFailure("Change saved, but the workspace could not refresh. Click Retry.");}}catch(e){setFailure(message(e));throw e;}finally{setBusy(false);}}
+  const safely=(fn:()=>Promise<unknown>)=>{void mutate(fn).catch(()=>{});};
+  async function saveTask(data:TaskInput,id?:string){await mutate(()=>api<Task>(id?"/tasks/"+id:"/tasks",id?"PATCH":"POST",data));}
+  async function saveProject(data:ProjectInput,id?:string){await mutate(async()=>{const p=await api<Project>(id?"/projects/"+id:"/projects",id?"PATCH":"POST",data);setSelectedProject(p.id);});}
+  const actions:TaskActions={
+    edit:t=>open("edit-task",{id:t.id}),toggle:t=>safely(()=>api("/tasks/"+t.id,"PATCH",{status:t.status==="completed"?"todo":"completed"})),
+    subtask:t=>open("new-subtask",{id:t.id}),archive:t=>safely(()=>api("/tasks/"+t.id,"PATCH",{archived:!t.archived_at})),
+    remove:t=>open("delete-task",{id:t.id}),busy
+  };
+  const root=tasks.filter(t=>!t.parent_task_id),active=root.filter(t=>!t.archived_at),currentProject=projects.find(p=>p.id===selectedProject);
+  function matches(t:Task){if(filter==="archived"?!t.archived_at:!!t.archived_at)return false;if(filter==="active"&&t.status==="completed"||filter==="completed"&&t.status!=="completed")return false;if(priority!=="any"&&t.priority!==priority)return false;const q=search.trim().toLowerCase();return !q||[t.title,t.description,...t.resources.flatMap(r=>[r.label,r.value]),projects.find(p=>p.id===t.project_id)?.name,...tasks.filter(c=>c.parent_task_id===t.id).map(c=>c.title)].some(s=>s?.toLowerCase().includes(q));}
+  function newTask(){open("new-task",{project:currentProject?.id});}
+  const filtered=(filter==="archived"?tasks.filter(t=>!t.parent_task_id||!tasks.find(p=>p.id===t.parent_task_id)?.archived_at):root).filter(matches);
+  const group=(title:string,items:Task[],empty?:string)=><TaskGroup key={title} title={title} tasks={items} allTasks={tasks} projects={projects} today={today} actions={actions} empty={empty}/>;
+  const todayItems=filtered.filter(t=>todayTask(t,today,timezone)),todayCount=active.filter(t=>todayTask(t,today,timezone)).length;
+  const completed=active.filter(t=>t.status==="completed"&&completedOn(t,today,timezone)).length;
+  const overdue=active.filter(t=>isOverdue(t,today)).length;
+  const upcoming=filtered.filter(t=>nextDate(t,today));
+  const upcomingDates=[...new Set(upcoming.map(t=>nextDate(t,today)!))].sort();
+  const todayGroups=[{label:"Overdue",items:todayItems.filter(t=>isOverdue(t,today))},{label:"Carryover",items:todayItems.filter(t=>t.status!=="completed"&&!isOverdue(t,today)&&!!t.planned_date&&t.planned_date<today)},{label:"For today",items:todayItems.filter(t=>t.status!=="completed"&&!isOverdue(t,today)&&!(t.planned_date&&t.planned_date<today))},{label:"Completed today",items:todayItems.filter(t=>t.status==="completed")}];
+  const header=section==="today"?"Today":section==="inbox"?"Inbox":section==="upcoming"?"Upcoming":section==="all"?"All tasks":currentProject?.name??"Projects";
+  const desc=section==="today"?`Good to see you, ${userName.split(" ")[0]}.`:section==="inbox"?"Capture first, organize when you're ready.":section==="upcoming"?"Your upcoming planned work and deadlines.":section==="all"?"All your tasks, in one place.":currentProject?.description||"Organize your work into meaningful projects.";
+  const projectOverview=section==="projects"&&!currentProject;
+  const toolbar=<div className="task-toolbar"><div className="task-search"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search tasks" aria-label="Search tasks"/></div><select aria-label="Filter by status" value={filter} onChange={e=>setFilter(e.target.value as Filter)}><option value="active">Active</option><option value="all">All statuses</option><option value="completed">Completed</option>{(section==="all"||currentProject)&&<option value="archived">Archived</option>}</select><select aria-label="Filter by priority" value={priority} onChange={e=>setPriority(e.target.value as Priority|"any")}><option value="any">All priorities</option>{priorities.map(p=><option key={p} value={p}>{priorityLabels[p]}</option>)}</select></div>;
+ 
+ const task=tasks.find(t=>t.id===id),project=projects.find(p=>p.id===id);
+ const editor:TaskDraft|null=page==="edit-task"&&task?{task}:page==="new-subtask"&&task?{parent:task}:page==="new-task"?{
+   projectId:projects.find(p=>p.id===query.get("project"))?.id,
+   planned:section==="today"?today:section==="upcoming"?relativeDate(1,timezone):null
+ }:null;
+ const projectEditor:ProjectDraft|null=page==="new-project"?{}:page==="edit-project"&&project?{project}:null;
+ const confirmation:Confirmation|null=page==="delete-task"&&task?{
+   title:"Delete task?",message:`“${task.title}” and any subtasks will be permanently deleted.`,
+   action:()=>mutate(()=>api("/tasks/"+task.id,"DELETE"))
+ }:page==="delete-project"&&project?{
+   title:"Delete project?",message:`“${project.name}” will be deleted. Its tasks will be kept without a project.`,
+   action:async()=>{await mutate(()=>api("/projects/"+project.id,"DELETE"));setSelectedProject(null);}
+ }:null;
+ if(page&&(loading||(!editor&&!projectEditor&&!confirmation)))return <MissingEditor loading={loading} error={failure} onClose={close}/>;
+ if(editor)return <TaskEditor draft={editor} projects={projects} onSave={saveTask} onClose={close}/>;
+ if(projectEditor)return <ProjectEditor draft={projectEditor} onSave={saveProject} onClose={close}/>;
+ if(confirmation)return <EditorPage title={confirmation.title} onClose={close} busy={busy}><div className="editor-form"><p className="muted">{confirmation.message}</p>{failure&&<p className="error" role="alert">{failure}</p>}<div className="editor-actions"><button className="secondary" disabled={busy} onClick={close}>Cancel</button><button className="danger-button" disabled={busy} onClick={()=>{void confirmation.action().then(()=>close()).catch(()=>{});}}>{busy?"Deleting…":"Delete"}</button></div></div></EditorPage>;
+ return <>
+    <div className="page-heading task-page-heading">
+      <div>{section==="today"&&<div className="date-label">{new Intl.DateTimeFormat("en",{weekday:"long",month:"long",day:"numeric"}).format(new Date(today+"T12:00:00"))}</div>}{currentProject&&<button className="text-btn back-link" onClick={()=>setSelectedProject(null)}><ArrowLeft size={15}/> All projects</button>}<h1>{header}<span className="brand-dot">.</span></h1><p className="muted">{desc}</p></div>
+      {section!=="today"&&<div className="heading-actions">{projectOverview?<button className="primary" onClick={()=>open("new-project")}><Plus size={17}/>New project</button>:<button className="primary" onClick={newTask} disabled={!!currentProject?.archived_at}><Plus size={17}/>Add task</button>}</div>}
+    </div>
+    {failure&&<div className="error board-error" role="alert">{failure}<button className="text-btn" onClick={load}>Retry</button></div>}
+    {loading?<div className="panel task-empty"><p className="muted">Loading your workspace…</p></div>:<>
+    {projectOverview?<><div className="project-toolbar"><span className="muted">{projects.filter(p=>!p.archived_at).length} active projects</span><label className="checkbox-label"><input type="checkbox" checked={showArchivedProjects} onChange={e=>setShowArchivedProjects(e.target.checked)}/>Show archived</label></div><div className="project-grid">
+      {projects.filter(p=>showArchivedProjects||!p.archived_at).map(p=>{const ts=active.filter(t=>t.project_id===p.id),done=ts.filter(t=>t.status==="completed").length;return <button key={p.id} className="panel project-card" onClick={()=>{setSelectedProject(p.id);setFilter("all");setSearch("");setPriority("any");}}><div className="project-card-top"><div className="project-icon" style={{background:p.color+"20",color:p.color}}><Folder size={24}/></div>{p.archived_at&&<span className="task-status">Archived</span>}</div><h2>{p.name}</h2><p className="muted">{p.description||"No description"}</p><div className="project-progress"><div style={{width:ts.length?done/ts.length*100+"%":"0",background:p.color}}/></div><small>{done} of {ts.length} tasks completed</small></button>;})}
+      {!projects.filter(p=>showArchivedProjects||!p.archived_at).length&&<div className="panel task-empty project-empty"><div className="empty-icon"><Folder size={28}/></div><h3>Create your first project</h3><p>Group related tasks together and track completion.</p><button className="primary" onClick={()=>open("new-project")}><Plus size={16}/>New project</button></div>}
+    </div></>:<>
+      {currentProject&&<div className="project-detail-actions"><button className="secondary" onClick={()=>open("edit-project",{id:currentProject.id})}><Pencil size={15}/> Edit project</button><button className="secondary" disabled={busy} onClick={()=>safely(()=>api("/projects/"+currentProject.id,"PATCH",{archived:!currentProject.archived_at}))}>{currentProject.archived_at?<RotateCcw size={15}/>:<Archive size={15}/>} {currentProject.archived_at?"Restore":"Archive"}</button><button className="secondary danger-text" onClick={()=>open("delete-project",{id:currentProject.id})}><Trash2 size={15}/>Delete</button></div>}
+      {section!=="today"&&toolbar}
+      {section==="today"?<div className="today-layout"><div className="task-groups">
+        <div className="today-controls">
+          <h2>Tasks</h2><span className="done-count"><Check size={15}/>{completed} of {todayCount} done</span>
+          <button className="icon-btn" aria-label="Search and filter tasks" aria-expanded={showTools} onClick={()=>setShowTools(!showTools)}><Search size={18}/><SlidersHorizontal size={17}/></button>
+          <button className="primary" onClick={newTask}><Plus size={16}/>Add task</button>
+        </div>
+        {(showTools||search||priority!=="any"||filter!=="all")&&toolbar}
+        {todayGroups.filter(g=>g.items.length).length?todayGroups.filter(g=>g.items.length).map(g=>g.label==="Completed today"&&filter==="all"?<details key={g.label} className="finished"><summary>✓ Completed ({g.items.length})</summary>{group(g.label,g.items)}</details>:group(g.label,g.items)):group("Today's tasks",[],"Your day starts here")}</div><aside className="today-aside"><section className="panel"><div className="panel-heading"><h2>Schedule</h2><CalendarDays size={18}/></div><div className="upcoming-preview">{blocks.length?blocks.map(b=><Link key={b.id} href="/calendar" className="preview-row block-time" title={shortTime(b.start_at,timezone)+" – "+shortTime(b.end_at,timezone)}><small>{shortTime(b.start_at,timezone)}</small><span>{b.title}</span></Link>):<p className="muted">No time blocks for today.</p>}<Link href="/calendar" className="text-btn">Open calendar →</Link></div></section><TodayFocus timezone={timezone}/><TodayHabits timezone={timezone}/><details className="coming"><summary>Coming up</summary><section className="panel"><div className="upcoming-preview">{active.filter(t=>t.status!=="completed"&&nextDate(t,today)).sort((a,b)=>nextDate(a,today)!.localeCompare(nextDate(b,today)!)).slice(0,4).map(t=><button key={t.id} className="preview-row" onClick={()=>actions.edit(t)}><span>{t.title}</span><small>{prettyDate(nextDate(t,today))}</small></button>)}{!active.some(t=>t.status!=="completed"&&nextDate(t,today))&&<p className="muted">Nothing scheduled ahead.</p>}<Link href="/upcoming" className="text-btn">View upcoming →</Link></div></section></details></aside></div>:
+      <div className="task-groups">{section==="inbox"?group("Inbox",filtered.filter(t=>!t.project_id&&!t.planned_date),"Your inbox is clear"):section==="upcoming"?(upcomingDates.length?upcomingDates.map(d=>group(prettyDate(d),upcoming.filter(t=>nextDate(t,today)===d))):group("Upcoming tasks",[],"No upcoming tasks")):group(currentProject?"Project tasks":filter==="archived"?"Archived tasks":"All tasks",filtered.filter(t=>!currentProject||t.project_id===currentProject.id),"No tasks here yet")}</div>}
+    </>}
+    </>}
+  </>;
+}

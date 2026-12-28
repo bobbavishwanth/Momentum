@@ -1,0 +1,152 @@
+"use client";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { 
+  ArrowRight, Calendar, CalendarDays, CheckCircle2, ChevronDown, Circle, Clock, 
+  Folder, Inbox, Layers, ListTodo, LogOut, Menu, Moon, 
+  Repeat2, Settings, Sun, Target, Timer, TrendingUp, X
+} from "lucide-react";
+import { api, ApiError, type User } from "@/lib/api";
+import TaskWorkspace from "@/components/task-workspace";
+import CalendarWorkspace from "@/components/calendar-workspace";
+import RecurrenceWorkspace from "@/components/recurrence-workspace";
+import FocusWorkspace from "@/components/focus-workspace";
+import GoalsWorkspace from "@/components/goals-workspace";
+import HabitsWorkspace from "@/components/habits-workspace";
+import InsightsWorkspace from "@/components/insights-workspace";
+import {browserTimezone} from "@/lib/tasks";
+
+const nav = [
+  { id:"today", label:"Today", icon: Calendar, description: "Your tasks and schedule for the day.", phase:2 },
+  { id:"inbox", label:"Inbox", icon: Inbox, description: "Capture and organize incoming tasks.", phase:2 },
+  { id:"upcoming", label:"Upcoming", icon: CalendarDays, description: "See deadlines and planned work in one place.", phase:2 },
+  { id:"all", label:"All tasks", icon: ListTodo, description: "Browse all your tasks.", phase:2 },
+  { id:"calendar", label:"Calendar", icon: Calendar, description: "Plan work with daily and weekly time blocks.", phase:3 },
+  { id:"projects", label:"Projects", icon: Layers, description: "Group tasks around the things that matter.", phase:2 },
+  { id:"recurring", label:"Recurring", icon: Repeat2, description: "Repeat work automatically.", phase:3 },
+  { id:"focus", label:"Focus", icon: Timer, description: "Track focused work with persistent sessions.", phase:4 },
+  { id:"habits", label:"Habits", icon: CheckCircle2, description: "Build consistent routines.", phase:4 },
+  { id:"goals", label:"Goals", icon: Target, description: "Track measurable outcomes and milestones.", phase:4 },
+  { id:"insights", label:"Insights", icon: TrendingUp, description: "Understand your time and progress.", phase:5 }
+];
+function Brand() { return <div className="brand"><div className="brand-mark"><span/><span/><span/></div><span>Momentum</span></div>; }
+function displayDate() { return new Intl.DateTimeFormat("en", {weekday:"long",month:"long",day:"numeric"}).format(new Date()); }
+
+function Auth({ onSuccess }: { onSuccess: (user:User)=>void }) {
+  const [register,setRegister] = useState(false);
+  const [name,setName] = useState("");
+  const [email,setEmail] = useState("");
+  const [password,setPassword] = useState("");
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState("");
+  async function submit(e:FormEvent<HTMLFormElement>) {
+    e.preventDefault(); setError(""); setBusy(true);
+    try { onSuccess(await api<User>(register?"/auth/register":"/auth/login","POST",register?{name,email,password}:{email,password})); }
+    catch(e) { setError(e instanceof Error?e.message:"Something went wrong."); }
+    finally { setBusy(false); }
+  }
+  return <main className="auth-layout">
+    <section className="auth-story">
+      <Brand/>
+    </section>
+    <section className="auth-form-area">
+      <div className="auth-form">
+        <div className="mobile-brand"><Brand/></div>
+        <h2>{register?"Create account.":"Welcome back."}</h2>
+        <p className="muted">{register?"Start building your personal workspace.":"Sign in to your workspace."}</p>
+        <form onSubmit={submit}>
+          {register&&<label>Name<input autoComplete="name" value={name} onChange={e=>setName(e.target.value)} required maxLength={80} placeholder="Your name"/></label>}
+          <label>Email<input type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} required maxLength={254} placeholder="you@example.com"/></label>
+          <label>Password<input type="password" autoComplete={register?"new-password":"current-password"} value={password} onChange={e=>setPassword(e.target.value)} required minLength={register?12:1} maxLength={128} placeholder={register?"At least 12 characters":"Your password"}/></label>
+          {error&&<p className="error" role="alert">{error}</p>}
+          <button type="submit" className="primary full" disabled={busy}>{busy?"Please wait…":register?"Create account":"Sign in"}<ArrowRight size={17}/></button>
+        </form>
+        <p className="auth-switch">{register?"Already have an account?":"New to Momentum?"} <button className="text-btn" onClick={()=>{setRegister(!register);setError("");setPassword("");}}>{register?"Sign in":"Create an account"}</button></p>
+      </div>
+    </section>
+  </main>;
+}
+
+export default function Workspace({ section }: { section:string }) {
+  const [user,setUser] = useState<User|null>(null);
+  const [loading,setLoading] = useState(true);
+  const [failure,setFailure] = useState("");
+  const [night,setNight] = useState(true);
+  const [menu,setMenu] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const narrow = window.matchMedia("(max-width: 640px)");
+    const resize = () => { if (!narrow.matches) setMenu(false); };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenu(false);
+    };
+    closeButton.current?.focus();
+    narrow.addEventListener("change", resize);
+    document.addEventListener("keydown", escape);
+    return () => {
+      narrow.removeEventListener("change", resize);
+      document.removeEventListener("keydown", escape);
+      if (narrow.matches) opener.current?.focus();
+    };
+  }, [menu]);
+  const [account,setAccount] = useState(false);
+  const [signingOut,setSigningOut] = useState(false);
+  const [timezone,setTimezone]=useState("UTC"),[timezoneInput,setTimezoneInput]=useState("UTC"),[settingsUser,setSettingsUser]=useState<string|null>(null),[savingZone,setSavingZone]=useState(false),[zoneMessage,setZoneMessage]=useState("");
+  useEffect(()=>{if(!user){setSettingsUser(null);return;}let cancelled=false;const device=browserTimezone();api<{timezone:string|null}>("/settings").then(s=>{if(!cancelled){setTimezone(s.timezone??device);setTimezoneInput(s.timezone??device);setSettingsUser(user.id);}}).catch(()=>{if(!cancelled){setTimezone(device);setTimezoneInput(device);setSettingsUser(user.id);setFailure("Could not load the saved time zone. Using your device time zone.");}});return()=>{cancelled=true;};},[user?.id]);
+  async function saveZone(e:FormEvent){e.preventDefault();setSavingZone(true);setZoneMessage("");try{const proposed=timezoneInput.trim();new Intl.DateTimeFormat("en",{timeZone:proposed}).format();const response=await api<{timezone:string}>("/settings","PATCH",{timezone:proposed});setTimezone(response.timezone);setTimezoneInput(response.timezone);setZoneMessage("Time zone saved.");}catch(e){setZoneMessage(e instanceof Error?e.message:"Unable to save time zone.");}finally{setSavingZone(false);}}
+  function load() {
+    setLoading(true);setFailure("");
+    api<User>("/auth/me").then(setUser).catch(e=>{if(!(e instanceof ApiError)||e.status!==401) setFailure("Unable to connect to Momentum API. Check that the backend is running.");}).finally(()=>setLoading(false));
+  }
+  useEffect(()=>{load();setNight(localStorage.getItem("momentum-theme")!=="light");},[]);
+  useEffect(()=>{document.documentElement.dataset.theme=night?"dark":"light";},[night]);
+  function toggleTheme() { setNight(v=>{localStorage.setItem("momentum-theme",v?"light":"dark");return !v;}); }
+  async function signOut() {
+    setSigningOut(true); setFailure("");
+    try {await api<void>("/auth/logout","POST");setUser(null);setMenu(false);setAccount(false);}
+    catch(e){setFailure(e instanceof Error?e.message:"Unable to sign out.");}
+    finally{setSigningOut(false);}
+  }
+  if(loading) return <div className="loading"><Brand/><span>Opening your workspace…</span></div>;
+  if(!user&&failure) return <div className="loading"><Brand/><p role="alert">{failure}</p><button className="primary" onClick={load}>Try again</button></div>;
+  if(!user) return <Auth onSuccess={setUser}/>;
+  if(settingsUser!==user.id)return <div className="loading"><Brand/><span>Loading workspace preferences…</span></div>;
+  const item=nav.find(n=>n.id===section);
+  const initials=user.name.trim().split(/\s+/).slice(0,2).map(s=>s[0]?.toUpperCase()).join("");
+  const title=section==="settings"?"Settings":item?.label??"Today";
+  return <div className="workspace">
+    {menu&&<button className="scrim" tabIndex={-1} aria-hidden="true" onClick={()=>setMenu(false)}/>}
+    <aside id="workspace-nav" className={"sidebar "+(menu?"open":"")}>
+      <div className="sidebar-top"><Brand/><button ref={closeButton} className="icon-btn mobile-close" onClick={()=>setMenu(false)} aria-label="Close navigation"><X size={20}/></button></div>
+      <nav aria-label="Workspace navigation">
+        
+        {nav.map(n=><div key={n.id}>
+          {n.id==="calendar"&&<p className="nav-heading">PLAN</p>}
+          {n.id==="focus"&&<p className="nav-heading">TRACK</p>}
+          <Link href={n.id==="today"?"/":"/"+n.id} onClick={()=>setMenu(false)} className={"nav-link "+(section===n.id?"active":"")} aria-current={section===n.id?"page":undefined}><n.icon size={19} strokeWidth={1.8}/>{n.label}</Link></div>)}
+      </nav>
+      <div className="sidebar-bottom"><Link className={"nav-link "+(section==="settings"?"active":"")} href="/settings" aria-label="Settings" title="Settings" aria-current={section==="settings"?"page":undefined} onClick={()=>setMenu(false)}><Settings size={19} strokeWidth={1.8}/></Link><div className="account-wrap">
+       {account&&<div className="account-menu"><button onClick={signOut} disabled={signingOut}><LogOut size={17}/>{signingOut?"Signing out…":"Sign out"}</button></div>}
+       <button className="account-btn" onClick={()=>setAccount(!account)} aria-expanded={account}><span className="avatar">{initials}</span><span className="account-info"><strong>{user.name}</strong><small>{user.email}</small></span><ChevronDown size={16}/></button>
+      </div></div>
+    </aside>
+    <main className="workspace-main" inert={menu}>
+      <header className="topbar"><div className="breadcrumb"><button ref={opener} aria-expanded={menu} aria-controls="workspace-nav" className="icon-btn mobile-menu" onClick={()=>setMenu(true)} aria-label="Open navigation"><Menu size={23}/></button><Brand/></div><button className="icon-btn" aria-label={night?"Use light theme":"Use dark theme"} onClick={toggleTheme}>{night?<Sun size={20}/>:<Moon size={20}/>}</button></header>
+      <div className="page-content">
+        <div className="graphite-date">{new Intl.DateTimeFormat("en-GB",{timeZone:timezone,weekday:"long",month:"long",day:"numeric"}).format(new Date())}</div>
+        {failure&&<p className="error" role="alert">{failure}</p>}
+        {["today","inbox","upcoming","all","projects"].includes(section)?<TaskWorkspace section={section} userName={user.name} timezone={timezone}/>:section==="calendar"?<CalendarWorkspace timezone={timezone}/>:section==="recurring"?<RecurrenceWorkspace timezone={timezone}/>:section==="focus"?<FocusWorkspace timezone={timezone}/>:section==="goals"?<GoalsWorkspace/>:section==="habits"?<HabitsWorkspace timezone={timezone}/>:section==="insights"?<InsightsWorkspace timezone={timezone}/>:section==="settings"?<>
+          <div className="page-heading"><div><h1>Settings<span className="brand-dot">.</span></h1><p className="muted">Manage your workspace and preferences.</p></div></div>
+          <section className="panel settings-panel"><h2>Account</h2><p><strong>{user.name}</strong></p><p className="muted">{user.email}</p><button className="secondary" onClick={signOut} disabled={signingOut}><LogOut size={17}/>{signingOut?"Signing out…":"Sign out"}</button></section>
+          <section className="panel settings-panel"><h2>Appearance</h2><p className="muted">Choose a theme for this browser.</p><button className="secondary" onClick={toggleTheme}>{night?<Sun size={17}/>:<Moon size={17}/>}Use {night?"light":"dark"} theme</button></section>
+          <section className="panel settings-panel"><h2>Time zone</h2><p className="muted">Used for the calendar, daily task views and recurring tasks.</p><form className="zone-form" onSubmit={saveZone}><label className="zone-label">IANA time zone<input value={timezoneInput} onChange={e=>{setTimezoneInput(e.target.value);setZoneMessage("");}} list="timezone-options" required placeholder="Asia/Kolkata"/></label><datalist id="timezone-options">{[...new Set(["UTC",browserTimezone(),timezone,...(typeof Intl.supportedValuesOf==="function"?Intl.supportedValuesOf("timeZone"):[])])].map(z=><option value={z} key={z}/>)}</datalist><div className="zone-actions"><button type="button" className="secondary" onClick={()=>setTimezoneInput(browserTimezone())}>Use device zone</button><button type="submit" className="primary" disabled={savingZone}>{savingZone?"Saving…":"Save time zone"}</button></div>{zoneMessage&&<p className="muted" role="status">{zoneMessage}</p>}</form></section>
+        </>:<>
+          <div className="page-heading"><div><h1>{title}<span className="brand-dot">.</span></h1><p className="muted">{item?.description}</p></div></div>
+          <section className="panel module-panel"><div className="empty"><div className="empty-icon">{item&&<item.icon size={34}/>}</div><h3>{title} is in the roadmap</h3><p>This module will be implemented in Phase {item?.phase}. Your account and workspace are ready.</p><Link className="secondary" href="/">Back to Today<ArrowRight size={16}/></Link></div></section>
+        </>}
+      </div>
+    </main>
+  </div>;
+}
