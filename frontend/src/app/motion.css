@@ -1,0 +1,41 @@
+/* Keep feedback local to the control. Never interpolate calendar drag geometry. */
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    --ease-settle: cubic-bezier(.2,.75,.3,1);
+    --control-feedback: background-color 120ms ease-out, color 120ms ease-out,
+      border-color 120ms ease-out, box-shadow 120ms ease-out;
+  }
+
+  :where(.nav-link, .account-btn, .page-back, .task-title, .subtask-toggle,
+    .task-menu button, .account-menu button, .text-btn, .day-label, .all-day-task,
+    .block-picker-popover button, .calendar-block, .calendar-slot) {
+    transition: var(--control-feedback);
+  }
+
+  :is(.primary, .secondary, .icon-btn, .danger-button, .segmented button,
+    .task-check, .habit-square, .milestone-check, .add-step) {
+    transition: var(--control-feedback), filter 120ms ease-out, scale 135ms var(--ease-settle);
+  }
+
+  :is(.primary, .secondary, .danger-button, .segmented button, .add-step):not(:disabled):active {
+    scale: .985;
+    transition-duration: 65ms;
+  }
+
+  :is(.icon-btn, .task-check, .habit-square, .milestone-check):enabled:active {
+    scale: .93;
+    transition-duration: 65ms;
+  }
+
+  .task-actions { transition: opacity 110ms ease-out }
+  .nav-link svg { transition: color 120ms ease-out }
+  .subtask-toggle svg, .account-btn > svg { transition: transform 155ms var(--ease-settle) }
+  .account-btn[aria-expanded=true] > svg { transform: rotate(180deg) }
+  .task-check.checked svg, .milestone-check.done svg { animation: mark-done 145ms var(--ease-settle) }
+  .project-progress > *, .insight-progress > * { transition: width 180ms var(--ease-settle) }
+}
+
+@keyframes mark-done {
+  from { opacity: .4; scale: .7 }
+  to { opacity: 1; scale: 1 }
+}
