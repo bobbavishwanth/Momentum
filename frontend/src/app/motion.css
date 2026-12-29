@@ -79,3 +79,20 @@ html { scrollbar-gutter: stable }
   from { opacity: 0 }
   to { opacity: 1 }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .task-group > .task-item:has(> .subtask-disclosure) {
+    transition: box-shadow 145ms ease-out, border-radius 145ms ease-out;
+  }
+  .subtask-disclosure {
+    transition: grid-template-rows 175ms var(--ease-settle), opacity 130ms ease-out;
+  }
+  /* Release overflow after opening so a child's action menu can extend past the list. */
+  .subtask-disclosure:not([inert]) > .subtask-clip {
+    animation: clip-unfolding-list 175ms;
+  }
+}
+
+@keyframes clip-unfolding-list {
+  from, to { overflow: hidden }
+}

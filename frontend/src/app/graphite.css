@@ -242,18 +242,26 @@ input,select,textarea,.inline-checkbox input,.checkbox-label input{accent-color:
 .resource-links p{white-space:pre-wrap;line-height:1.6;padding:8px 12px;border-left:2px solid var(--line)}
 
 /* Connect each child to its parent, including rows that wrap. */
-.task-group > .task-item:has(> .subtask-list) {
+.task-group > .task-item:has(> .subtask-disclosure) {
   --edge:color-mix(in srgb,var(--text) 23%,var(--bg));
   --branch:color-mix(in srgb,var(--text) 56%,var(--bg));
   --indent:43px;
   --arm:28px;
-  margin:10px 0;
-  border:1px solid var(--edge);
-  border-radius:12px;
-  background:var(--panel);
-  padding:0 16px 14px;
+  --child-gap:14px;
 }
-.task-item:has(> .subtask-list) > .task-row { padding-bottom:10px }
+.task-group > .task-item:has(> .subtask-disclosure:not([inert])) {
+  box-shadow:0 0 0 1px var(--edge);
+  border-radius:12px;
+}
+.subtask-disclosure { display:grid; grid-template-rows:1fr }
+.subtask-disclosure[inert] { grid-template-rows:0fr; opacity:0 }
+.subtask-clip { min-height:0 }
+.subtask-disclosure[inert] > .subtask-clip { overflow:hidden }
+.task-item .subtask-clip > .subtask-list {
+  padding-bottom:var(--child-gap);
+  margin-right:var(--child-gap);
+}
+
 .task-item .subtask-toggle { justify-self:start; font-size:13px; gap:7px; align-items:center }
 .subtask-toggle[aria-expanded=true] { color:var(--text) }
 .subtask-toggle svg { transform:rotate(-90deg) }
@@ -313,7 +321,7 @@ input,select,textarea,.inline-checkbox input,.checkbox-label input{accent-color:
 .subtask-list .task-check { margin:0 }
 .subtask-list .task-row .task-main { grid-template-columns:minmax(0,1fr) auto }
 @media(max-width:760px) {
-  .task-group > .task-item:has(> .subtask-list) { --indent:37px; --arm:16px; padding:0 10px 10px }
+  .task-group > .task-item:has(> .subtask-disclosure) { --indent:37px; --arm:16px; --child-gap:10px }
   .subtask-list .subtask-item .task-row { padding:9px 6px 9px 9px; gap:8px }
   .subtask-list .task-actions .icon-btn { padding:4px }
 }

@@ -122,7 +122,11 @@ function TaskRow({task,children,projects,today,actions,sub=false}:{task:Task;chi
         </div>
       </div>
     </div>
-    {open&&children.length>0&&<div className="subtask-list">{children.map(c=><TaskRow key={c.id} task={c} children={[]} projects={projects} today={today} actions={actions} sub/>)}</div>}
+    {children.length>0&&<div className="subtask-disclosure" inert={!open}>
+      <div className="subtask-clip">
+        <div className="subtask-list">{children.map(c=><TaskRow key={c.id} task={c} children={[]} projects={projects} today={today} actions={actions} sub/>)}</div>
+      </div>
+    </div>}
   </div>;
 }
 function TaskGroup({title,tasks,allTasks,projects,today,actions,empty}:{title:string;tasks:Task[];allTasks:Task[];projects:Project[];today:string;actions:TaskActions;empty?:string}) {
