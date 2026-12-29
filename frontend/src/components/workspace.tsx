@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { createContext, useContext, type ReactNode, useEffect, useRef, useState, type FormEvent } from "react";
+import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { 
   ArrowRight, Calendar, CalendarDays, CheckCircle2, ChevronDown, Circle, Clock, 
@@ -67,7 +68,14 @@ function Auth({ onSuccess }: { onSuccess: (user:User)=>void }) {
   </main>;
 }
 
-export default function Workspace({ section }: { section:string }) {
+type PageState = {user:User; timezone:string; settings:ReactNode};
+const PageContext = createContext<PageState|null>(null);
+
+// Keep authentication, preferences and navigation mounted between App Router pages.
+export function WorkspaceShell({children}:{children:ReactNode}) {
+  const path=usePathname();
+  const section=path==="/"?"today":path.slice(1);
+
   const [user,setUser] = useState<User|null>(null);
   const [loading,setLoading] = useState(true);
   const [failure,setFailure] = useState("");
@@ -95,12 +103,28 @@ export default function Workspace({ section }: { section:string }) {
   const [signingOut,setSigningOut] = useState(false);
   const [timezone,setTimezone]=useState("UTC"),[timezoneInput,setTimezoneInput]=useState("UTC"),[settingsUser,setSettingsUser]=useState<string|null>(null),[savingZone,setSavingZone]=useState(false),[zoneMessage,setZoneMessage]=useState("");
   useEffect(()=>{if(!user){setSettingsUser(null);return;}let cancelled=false;const device=browserTimezone();api<{timezone:string|null}>("/settings").then(s=>{if(!cancelled){setTimezone(s.timezone??device);setTimezoneInput(s.timezone??device);setSettingsUser(user.id);}}).catch(()=>{if(!cancelled){setTimezone(device);setTimezoneInput(device);setSettingsUser(user.id);setFailure("Could not load the saved time zone. Using your device time zone.");}});return()=>{cancelled=true;};},[user?.id]);
+  useEffect(()=>{setAccount(false);setMenu(false);setZoneMessage("");setTimezoneInput(timezone);},[section,timezone]);
   async function saveZone(e:FormEvent){e.preventDefault();setSavingZone(true);setZoneMessage("");try{const proposed=timezoneInput.trim();new Intl.DateTimeFormat("en",{timeZone:proposed}).format();const response=await api<{timezone:string}>("/settings","PATCH",{timezone:proposed});setTimezone(response.timezone);setTimezoneInput(response.timezone);setZoneMessage("Time zone saved.");}catch(e){setZoneMessage(e instanceof Error?e.message:"Unable to save time zone.");}finally{setSavingZone(false);}}
   function load() {
     setLoading(true);setFailure("");
     api<User>("/auth/me").then(setUser).catch(e=>{if(!(e instanceof ApiError)||e.status!==401) setFailure("Unable to connect to Momentum API. Check that the backend is running.");}).finally(()=>setLoading(false));
   }
   useEffect(()=>{load();setNight(localStorage.getItem("momentum-theme")!=="light");},[]);
+  // A different tab may sign out or switch accounts while this shell stays mounted.
+  useEffect(()=>{
+    if(!user)return;
+    let active=true;
+    function checkSession(){
+      if(document.visibilityState!=="visible")return;
+      api<User>("/auth/me").then(current=>{
+        if(active&&current.id!==user?.id)setUser(current);
+      }).catch(error=>{
+        if(active&&error instanceof ApiError&&error.status===401)setUser(null);
+      });
+    }
+    document.addEventListener("visibilitychange",checkSession);
+    return ()=>{active=false;document.removeEventListener("visibilitychange",checkSession);};
+  },[user?.id]);
   useEffect(()=>{document.documentElement.dataset.theme=night?"dark":"light";},[night]);
   function toggleTheme() { setNight(v=>{localStorage.setItem("momentum-theme",v?"light":"dark");return !v;}); }
   async function signOut() {
@@ -113,9 +137,13 @@ export default function Workspace({ section }: { section:string }) {
   if(!user&&failure) return <div className="loading"><Brand/><p role="alert">{failure}</p><button className="primary" onClick={load}>Try again</button></div>;
   if(!user) return <Auth onSuccess={setUser}/>;
   if(settingsUser!==user.id)return <div className="loading"><Brand/><span>Loading workspace preferences…</span></div>;
-  const item=nav.find(n=>n.id===section);
   const initials=user.name.trim().split(/\s+/).slice(0,2).map(s=>s[0]?.toUpperCase()).join("");
-  const title=section==="settings"?"Settings":item?.label??"Today";
+  const settings=<>
+          <div className="page-heading"><div><h1>Settings<span className="brand-dot">.</span></h1><p className="muted">Manage your workspace and preferences.</p></div></div>
+          <section className="panel settings-panel"><h2>Account</h2><p><strong>{user.name}</strong></p><p className="muted">{user.email}</p><button className="secondary" onClick={signOut} disabled={signingOut}><LogOut size={17}/>{signingOut?"Signing out…":"Sign out"}</button></section>
+          <section className="panel settings-panel"><h2>Appearance</h2><p className="muted">Choose a theme for this browser.</p><button className="secondary" onClick={toggleTheme}>{night?<Sun size={17}/>:<Moon size={17}/>}Use {night?"light":"dark"} theme</button></section>
+          <section className="panel settings-panel"><h2>Time zone</h2><p className="muted">Used for the calendar, daily task views and recurring tasks.</p><form className="zone-form" onSubmit={saveZone}><label className="zone-label">IANA time zone<input value={timezoneInput} onChange={e=>{setTimezoneInput(e.target.value);setZoneMessage("");}} list="timezone-options" required placeholder="Asia/Kolkata"/></label><datalist id="timezone-options">{[...new Set(["UTC",browserTimezone(),timezone,...(typeof Intl.supportedValuesOf==="function"?Intl.supportedValuesOf("timeZone"):[])])].map(z=><option value={z} key={z}/>)}</datalist><div className="zone-actions"><button type="button" className="secondary" onClick={()=>setTimezoneInput(browserTimezone())}>Use device zone</button><button type="submit" className="primary" disabled={savingZone}>{savingZone?"Saving…":"Save time zone"}</button></div>{zoneMessage&&<p className="muted" role="status">{zoneMessage}</p>}</form></section>
+  </>;
   return <div className="workspace">
     {menu&&<button className="scrim" tabIndex={-1} aria-hidden="true" onClick={()=>setMenu(false)}/>}
     <aside id="workspace-nav" className={"sidebar "+(menu?"open":"")}>
@@ -134,19 +162,22 @@ export default function Workspace({ section }: { section:string }) {
     </aside>
     <main className="workspace-main" inert={menu}>
       <header className="topbar"><div className="breadcrumb"><button ref={opener} aria-expanded={menu} aria-controls="workspace-nav" className="icon-btn mobile-menu" onClick={()=>setMenu(true)} aria-label="Open navigation"><Menu size={23}/></button><Brand/></div><button className="icon-btn" aria-label={night?"Use light theme":"Use dark theme"} onClick={toggleTheme}>{night?<Sun size={20}/>:<Moon size={20}/>}</button></header>
-      <div className="page-content">
-        <div className="graphite-date">{new Intl.DateTimeFormat("en-GB",{timeZone:timezone,weekday:"long",month:"long",day:"numeric"}).format(new Date())}</div>
-        {failure&&<p className="error" role="alert">{failure}</p>}
-        {["today","inbox","upcoming","all","projects"].includes(section)?<TaskWorkspace section={section} userName={user.name} timezone={timezone}/>:section==="calendar"?<CalendarWorkspace timezone={timezone}/>:section==="recurring"?<RecurrenceWorkspace timezone={timezone}/>:section==="focus"?<FocusWorkspace timezone={timezone}/>:section==="goals"?<GoalsWorkspace/>:section==="habits"?<HabitsWorkspace timezone={timezone}/>:section==="insights"?<InsightsWorkspace timezone={timezone}/>:section==="settings"?<>
-          <div className="page-heading"><div><h1>Settings<span className="brand-dot">.</span></h1><p className="muted">Manage your workspace and preferences.</p></div></div>
-          <section className="panel settings-panel"><h2>Account</h2><p><strong>{user.name}</strong></p><p className="muted">{user.email}</p><button className="secondary" onClick={signOut} disabled={signingOut}><LogOut size={17}/>{signingOut?"Signing out…":"Sign out"}</button></section>
-          <section className="panel settings-panel"><h2>Appearance</h2><p className="muted">Choose a theme for this browser.</p><button className="secondary" onClick={toggleTheme}>{night?<Sun size={17}/>:<Moon size={17}/>}Use {night?"light":"dark"} theme</button></section>
-          <section className="panel settings-panel"><h2>Time zone</h2><p className="muted">Used for the calendar, daily task views and recurring tasks.</p><form className="zone-form" onSubmit={saveZone}><label className="zone-label">IANA time zone<input value={timezoneInput} onChange={e=>{setTimezoneInput(e.target.value);setZoneMessage("");}} list="timezone-options" required placeholder="Asia/Kolkata"/></label><datalist id="timezone-options">{[...new Set(["UTC",browserTimezone(),timezone,...(typeof Intl.supportedValuesOf==="function"?Intl.supportedValuesOf("timeZone"):[])])].map(z=><option value={z} key={z}/>)}</datalist><div className="zone-actions"><button type="button" className="secondary" onClick={()=>setTimezoneInput(browserTimezone())}>Use device zone</button><button type="submit" className="primary" disabled={savingZone}>{savingZone?"Saving…":"Save time zone"}</button></div>{zoneMessage&&<p className="muted" role="status">{zoneMessage}</p>}</form></section>
-        </>:<>
-          <div className="page-heading"><div><h1>{title}<span className="brand-dot">.</span></h1><p className="muted">{item?.description}</p></div></div>
-          <section className="panel module-panel"><div className="empty"><div className="empty-icon">{item&&<item.icon size={34}/>}</div><h3>{title} is in the roadmap</h3><p>This module will be implemented in Phase {item?.phase}. Your account and workspace are ready.</p><Link className="secondary" href="/">Back to Today<ArrowRight size={16}/></Link></div></section>
-        </>}
-      </div>
+      <PageContext.Provider value={{user,timezone,settings}}>
+        <div className="page-content" key={section}>
+          <div className="graphite-date">{new Intl.DateTimeFormat("en-GB",{timeZone:timezone,weekday:"long",month:"long",day:"numeric"}).format(new Date())}</div>
+          {failure&&<p className="error" role="alert">{failure}</p>}
+          {children}
+        </div>
+      </PageContext.Provider>
     </main>
   </div>;
+}
+
+export default function Workspace({section}:{section:string}) {
+  const context=useContext(PageContext);
+  if(!context)return null;
+  const {user,timezone,settings}=context;
+  return <>
+        {["today","inbox","upcoming","all","projects"].includes(section)?<TaskWorkspace section={section} userName={user.name} timezone={timezone}/>:section==="calendar"?<CalendarWorkspace timezone={timezone}/>:section==="recurring"?<RecurrenceWorkspace timezone={timezone}/>:section==="focus"?<FocusWorkspace timezone={timezone}/>:section==="goals"?<GoalsWorkspace/>:section==="habits"?<HabitsWorkspace timezone={timezone}/>:section==="insights"?<InsightsWorkspace timezone={timezone}/>:settings}
+  </>;
 }
