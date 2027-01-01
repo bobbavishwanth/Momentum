@@ -15,9 +15,9 @@ import FocusWorkspace from "@/components/focus-workspace";
 import GoalsWorkspace from "@/components/goals-workspace";
 import HabitsWorkspace from "@/components/habits-workspace";
 import InsightsWorkspace from "@/components/insights-workspace";
-import {browserTimezone} from "@/lib/tasks";
+import {browserTimezone,localDate} from "@/lib/tasks";
 
-import {bootstrap, taskSections, type InitialWorkspace} from "@/lib/workspace";
+import {bootstrap, taskSections, WorkspaceCache} from "@/lib/workspace";
 
 const nav = [
   { id:"today", label:"Today", icon: Calendar, description: "Your tasks and schedule for the day.", phase:2 },
@@ -70,7 +70,7 @@ function Auth({ onSuccess }: { onSuccess: (user:User)=>void }) {
   </main>;
 }
 
-type PageState = {user:User; timezone:string; settings:ReactNode; initial:InitialWorkspace|null};
+type PageState = {user:User; timezone:string; settings:ReactNode; cache:WorkspaceCache};
 const PageContext = createContext<PageState|null>(null);
 
 // Keep authentication, preferences and navigation mounted between App Router pages.
@@ -78,7 +78,10 @@ export function WorkspaceShell({children}:{children:ReactNode}) {
   const path=usePathname();
   const section=path==="/"?"today":path.slice(1);
 
-  const [user,setUser] = useState<User|null>(null);
+  const [session,setSession] = useState<{cache:WorkspaceCache; timezone:string}|null>(null);
+  const cache=session?.cache;
+  const timezone=session?.timezone??"UTC";
+  const user=cache?.user;
   const [loading,setLoading] = useState(true);
   const [failure,setFailure] = useState("");
   const [night,setNight] = useState(true);
@@ -103,24 +106,28 @@ export function WorkspaceShell({children}:{children:ReactNode}) {
   }, [menu]);
   const [account,setAccount] = useState(false);
   const [signingOut,setSigningOut] = useState(false);
-  const [timezone,setTimezone]=useState("UTC"),[timezoneInput,setTimezoneInput]=useState("UTC"),[savingZone,setSavingZone]=useState(false),[zoneMessage,setZoneMessage]=useState("");
-  const [initial,setInitial]=useState<InitialWorkspace|null>(null);
-  // Never replay a page's initial tasks after navigating away and back.
-  useEffect(()=>{setInitial(null);},[section]);
+  const [timezoneInput,setTimezoneInput]=useState("UTC"),[savingZone,setSavingZone]=useState(false),[zoneMessage,setZoneMessage]=useState("");
+  useEffect(()=>{
+    if(!cache)return;
+    window.addEventListener("momentum:planning-change",cache.invalidate);
+    return ()=>window.removeEventListener("momentum:planning-change",cache.invalidate);
+  },[cache]);
   useEffect(()=>{setAccount(false);setMenu(false);setZoneMessage("");setTimezoneInput(timezone);},[section,timezone]);
-  async function saveZone(e:FormEvent){e.preventDefault();setSavingZone(true);setZoneMessage("");try{const proposed=timezoneInput.trim();new Intl.DateTimeFormat("en",{timeZone:proposed}).format();const response=await api<{timezone:string}>("/settings","PATCH",{timezone:proposed});setTimezone(response.timezone);setTimezoneInput(response.timezone);setZoneMessage("Time zone saved.");}catch(e){setZoneMessage(e instanceof Error?e.message:"Unable to save time zone.");}finally{setSavingZone(false);}}
+  async function saveZone(e:FormEvent){e.preventDefault();setSavingZone(true);setZoneMessage("");try{const proposed=timezoneInput.trim();new Intl.DateTimeFormat("en",{timeZone:proposed}).format();const response=await api<{timezone:string}>("/settings","PATCH",{timezone:proposed});cache?.resetTimezone();setSession(current=>current&&current.cache===cache?{cache,timezone:response.timezone}:current);setTimezoneInput(response.timezone);setZoneMessage("Time zone saved.");}catch(e){setZoneMessage(e instanceof Error?e.message:"Unable to save time zone.");}finally{setSavingZone(false);}}
   const opening=useRef(false);
   async function load() {
     if(opening.current)return;
     opening.current=true;
-    setLoading(true);setFailure("");setInitial(null);setUser(null);
+    setLoading(true);setFailure("");setSession(null);
     try {
       const page=new URLSearchParams(window.location.search).get("page");
       const data=await bootstrap(section,page,browserTimezone());
-      setUser(data.user);
-      setTimezone(data.timezone);
+      const cache = new WorkspaceCache(data,
+        () => setSession(current => current?.cache === cache ? null : current),
+        timezone => setSession(current => current?.cache === cache ? {cache, timezone} : current)
+      );
+      setSession({cache,timezone:data.timezone});
       setTimezoneInput(data.timezone);
-      if(data.view!=="shell")setInitial(data);
     } catch(e) {
       if(!(e instanceof ApiError)||e.status!==401)
         setFailure("Unable to open your workspace. Please try again.");
@@ -137,25 +144,28 @@ export function WorkspaceShell({children}:{children:ReactNode}) {
     function checkSession(){
       if(document.visibilityState!=="visible")return;
       api<User>("/auth/me").then(current=>{
-        if(active&&current.id!==user?.id)void load();
+        if(!active)return;
+        if(current.id!==user?.id)void load();
+        else if(taskSections.includes(section))cache?.revalidate(section,timezone,localDate(new Date(),timezone),true);
+        else cache?.invalidate();
       }).catch(error=>{
-        if(active&&error instanceof ApiError&&error.status===401){setInitial(null);setUser(null);}
+        if(active&&error instanceof ApiError&&error.status===401){setSession(null);}
       });
     }
     document.addEventListener("visibilitychange",checkSession);
     return ()=>{active=false;document.removeEventListener("visibilitychange",checkSession);};
-  },[user?.id,section]);
+  },[cache,section,timezone]);
   useEffect(()=>{document.documentElement.dataset.theme=night?"dark":"light";},[night]);
   function toggleTheme() { setNight(v=>{localStorage.setItem("momentum-theme",v?"light":"dark");return !v;}); }
   async function signOut() {
     setSigningOut(true); setFailure("");
-    try {await api<void>("/auth/logout","POST");setInitial(null);setUser(null);setMenu(false);setAccount(false);}
+    try {await api<void>("/auth/logout","POST");setSession(null);setMenu(false);setAccount(false);}
     catch(e){setFailure(e instanceof Error?e.message:"Unable to sign out.");}
     finally{setSigningOut(false);}
   }
   if(loading) return <div className="loading"><Brand/><span>Opening your workspace…</span></div>;
   if(!user&&failure) return <div className="loading"><Brand/><p role="alert">{failure}</p><button className="primary" onClick={load}>Try again</button></div>;
-  if(!user) return <Auth onSuccess={load}/>;
+  if(!user||!cache) return <Auth onSuccess={load}/>;
   const initials=user.name.trim().split(/\s+/).slice(0,2).map(s=>s[0]?.toUpperCase()).join("");
   const settings=<>
           <div className="page-heading"><div><h1>Settings<span className="brand-dot">.</span></h1><p className="muted">Manage your workspace and preferences.</p></div></div>
@@ -181,7 +191,7 @@ export function WorkspaceShell({children}:{children:ReactNode}) {
     </aside>
     <main className="workspace-main" inert={menu}>
       <header className="topbar"><div className="breadcrumb"><button ref={opener} aria-expanded={menu} aria-controls="workspace-nav" className="icon-btn mobile-menu" onClick={()=>setMenu(true)} aria-label="Open navigation"><Menu size={23}/></button><Brand/></div><button className="icon-btn" aria-label={night?"Use light theme":"Use dark theme"} onClick={toggleTheme}>{night?<Sun size={20}/>:<Moon size={20}/>}</button></header>
-      <PageContext.Provider value={{user,timezone,settings,initial}}>
+      <PageContext.Provider value={{user,timezone,settings,cache}}>
         <div className="page-content" key={section}>
           <div className="graphite-date">{new Intl.DateTimeFormat("en-GB",{timeZone:timezone,weekday:"long",month:"long",day:"numeric"}).format(new Date())}</div>
           {failure&&<p className="error" role="alert">{failure}</p>}
@@ -195,8 +205,8 @@ export function WorkspaceShell({children}:{children:ReactNode}) {
 export default function Workspace({section}:{section:string}) {
   const context=useContext(PageContext);
   if(!context)return null;
-  const {user,timezone,settings,initial}=context;
+  const {user,timezone,settings,cache}=context;
   return <>
-        {taskSections.includes(section)?<TaskWorkspace section={section} userName={user.name} userId={user.id} timezone={timezone} initial={initial?.section===section?initial:null}/>:section==="calendar"?<CalendarWorkspace timezone={timezone}/>:section==="recurring"?<RecurrenceWorkspace timezone={timezone}/>:section==="focus"?<FocusWorkspace timezone={timezone}/>:section==="goals"?<GoalsWorkspace/>:section==="habits"?<HabitsWorkspace timezone={timezone}/>:section==="insights"?<InsightsWorkspace timezone={timezone}/>:settings}
+        {taskSections.includes(section)?<TaskWorkspace section={section} userName={user.name} userId={user.id} timezone={timezone} cache={cache}/>:section==="calendar"?<CalendarWorkspace timezone={timezone}/>:section==="recurring"?<RecurrenceWorkspace timezone={timezone}/>:section==="focus"?<FocusWorkspace timezone={timezone}/>:section==="goals"?<GoalsWorkspace/>:section==="habits"?<HabitsWorkspace timezone={timezone}/>:section==="insights"?<InsightsWorkspace timezone={timezone}/>:settings}
   </>;
 }

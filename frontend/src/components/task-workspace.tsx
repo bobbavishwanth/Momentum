@@ -6,8 +6,8 @@ import {ResourceEditor,ResourceLinks} from "./task-resources";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import EditorPage,{useEditorRoute,MissingEditor} from "./editor-page";
-import {bootstrap, type InitialWorkspace} from "@/lib/workspace";
-import {type TimeBlock,shortTime} from "@/lib/planning";
+import {useTaskSnapshot, type WorkspaceCache} from "@/lib/workspace";
+import {shortTime} from "@/lib/planning";
 import TodayFocus from "./today-focus";
 import {TodayHabits} from "./habits-workspace";
 import {type Task, type TaskInput, type Project, type ProjectInput, type Priority, type TaskStatus, priorities, priorityLabels, statuses, colors, localDate, relativeDate, prettyDate, completedOn, isOverdue, todayTask, nextDate, sortTasks} from "@/lib/tasks";
@@ -194,38 +194,34 @@ function TaskGroup({title,tasks,allTasks,projects,today,actions,empty}:{title:st
 }
 
 type TaskWorkspaceProps = {
-  section:string; userName:string; userId:string; timezone:string; initial:InitialWorkspace|null;
+  section:string; userName:string; userId:string; timezone:string; cache:WorkspaceCache;
 };
 
-export default function TaskWorkspace({section,userName,userId,timezone,initial}:TaskWorkspaceProps) {
-  const [tasks,setTasks]=useState<Task[]>(initial?.tasks??[]);
-  const [projects,setProjects]=useState<Project[]>(initial?.projects??[]);
-  const [loading,setLoading]=useState(!initial),[failure,setFailure]=useState(""),[busy,setBusy]=useState(false);
+export default function TaskWorkspace({section,userName,userId,timezone,cache}:TaskWorkspaceProps) {
+  const [failure,setFailure]=useState(""),[busy,setBusy]=useState(false);
   const {page,id,query,open,close}=useEditorRoute();
   const [showTools,setShowTools]=useState(false);
   const [search,setSearch]=useState(""),[filter,setFilter]=useState<Filter>(section==="today"?"all":"active"),[priority,setPriority]=useState<Priority|"any">("any");
   const [selectedProject,setSelectedProject]=useState<string|null>(null),[showArchivedProjects,setShowArchivedProjects]=useState(false);
   const [today,setToday]=useState(()=>localDate(new Date(),timezone));
-  const [blocks,setBlocks]=useState<TimeBlock[]>(initial?.blocks??[]);
-  const dayKey=timezone+"/"+today;
-  const loadedDay=useRef(initial && initial.view!=="new-task" ? dayKey : null);
-  const directCreate=initial?.view==="new-task" && page==="new-task";
+  const snapshot=useTaskSnapshot(cache,section,timezone,today);
+  const needsLoad=!snapshot || (snapshot.view==="new-task" && page!=="new-task");
+  // Keep an open editor mounted while the data for a new day loads.
+  const previous=useRef(snapshot);
+  useEffect(()=>{if(snapshot)previous.current=snapshot;},[snapshot]);
+  const data=snapshot??(page?previous.current:null);
+  const tasks=data?.tasks??[],projects=data?.projects??[],blocks=data?.blocks??[];
+  const loading=needsLoad&&!failure&&(!page||!data);
   async function refresh(){
-    const data=await bootstrap(section,null,timezone);
-    if(data.user.id!==userId)throw new Error("Your account changed. Reload to continue.");
-    setTasks(data.tasks);
-    setProjects(data.projects);
-    setBlocks(data.blocks);
-    loadedDay.current=dayKey;
+    await cache.refresh(section,timezone);
   }
-  function load(){setLoading(true);setFailure("");refresh().catch(e=>setFailure(message(e))).finally(()=>setLoading(false));}
+  function load(){setFailure("");void refresh().catch(e=>setFailure(message(e)));}
   useEffect(()=>{setToday(localDate(new Date(),timezone));const timer=setInterval(()=>setToday(localDate(new Date(),timezone)),60000);return()=>clearInterval(timer);},[timezone]);
   useEffect(()=>{
-    // A direct Add Task visit only needs projects until the editor closes.
-    if(!directCreate && loadedDay.current!==dayKey)load();
-  },[dayKey,directCreate]);
+    if(needsLoad)load();
+  },[cache,section,timezone,today,needsLoad]);
   useEffect(()=>{setFilter(section==="today"?"all":"active");setSearch("");setPriority("any");setSelectedProject(null);},[section]);
-  async function mutate(fn:()=>Promise<unknown>){setBusy(true);setFailure("");try{await fn();try{await refresh();}catch{setFailure("Change saved, but the workspace could not refresh. Click Retry.");}}catch(e){setFailure(message(e));throw e;}finally{setBusy(false);}}
+  async function mutate(fn:()=>Promise<unknown>){setBusy(true);setFailure("");try{await cache.write("mutation",async()=>{await fn();});cache.invalidate();try{await refresh();}catch{setFailure("Change saved, but the workspace could not refresh. Click Retry.");}}catch(e){setFailure(message(e));throw e;}finally{setBusy(false);}}
   const safely=(fn:()=>Promise<unknown>)=>{void mutate(fn).catch(()=>{});};
   async function saveTask(data:TaskInput,id?:string){await mutate(()=>api<Task>(id?"/tasks/"+id:"/tasks",id?"PATCH":"POST",data));}
   async function saveProject(data:ProjectInput,id?:string){await mutate(async()=>{const p=await api<Project>(id?"/projects/"+id:"/projects",id?"PATCH":"POST",data);setSelectedProject(p.id);});}
