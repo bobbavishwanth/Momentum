@@ -23,6 +23,7 @@ router = APIRouter(prefix="/workspace", tags=["Workspace"])
 
 class BootstrapInput(BaseModel):
     view: Literal["shell", "new-task", "tasks", "today"]
+    include_archived: bool = True
     timezone: str = Field(default="UTC", min_length=1, max_length=100)
 
 
@@ -50,7 +51,7 @@ def bootstrap(payload: BootstrapInput, request: Request, user: dict = Depends(re
 
         today = local_today(zone)
         RecurrenceService(db).generate_for_day(user_id, today)
-        result["tasks"] = TaskService(db).list(user_id, include_archived=True)
+        result["tasks"] = TaskService(db).list(user_id, include_archived=payload.include_archived)
         if payload.view == "today":
             # Local midnights can be 23 or 25 hours apart across a DST change.
             start = datetime.combine(today, time.min, tzinfo=ZoneInfo(zone))

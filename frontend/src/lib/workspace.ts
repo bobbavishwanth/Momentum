@@ -14,12 +14,16 @@ export type WorkspaceSnapshot = {
   blocks: TimeBlock[];
 };
 
-export async function bootstrap(section: string, page: string | null, timezone: string) {
+export function taskLink(page: string | null) {
+  return page === "delete-task" || page === "edit-task" || page === "new-subtask";
+}
+
+export async function bootstrap(section: string, page: string | null, timezone: string, includeArchived = taskLink(page)) {
   const view = !taskSections.includes(section) ? "shell"
     : page === "new-task" ? "new-task"
     : section === "today" ? "today" : "tasks";
-  const data = await api<WorkspaceSnapshot>("/workspace/bootstrap", "POST", {view, timezone});
-  return {...data, section, view};
+  const data = await api<WorkspaceSnapshot>("/workspace/bootstrap", "POST", {view, timezone, include_archived: includeArchived});
+  return {...data, section, view, includeArchived};
 }
 
 export type InitialWorkspace = Awaited<ReturnType<typeof bootstrap>>;
@@ -34,7 +38,7 @@ export class WorkspaceCache {
   private revision = 0;
   private listeners = new Set<() => void>();
   private writes = new Map<string, Promise<void>>();
-  private flight?: {day:string; timezone:string; section:string; promise:Promise<void>};
+  private flight?: {day:string; timezone:string; section:string; includeArchived:boolean; promise:Promise<void>};
 
   constructor(initial: InitialWorkspace, private sessionChanged: () => void, private zoneChanged: (zone:string) => void) {
     this.user = initial.user;
@@ -58,7 +62,7 @@ export class WorkspaceCache {
   snapshot(section: string, timezone: string, day: string) {
     if (!this.data || this.day !== day || this.data.timezone !== timezone) return null;
     if (this.data.view === "new-task") return this.data.section === section ? this.data : null;
-    // Today contains all tasks plus blocks. Ordinary task lists omit blocks.
+    // Today contains the task list plus blocks. Ordinary task lists omit blocks.
     return section === "today" && this.data.view !== "today" ? null : this.data;
   }
 
@@ -95,11 +99,17 @@ export class WorkspaceCache {
     }
   }
 
-  refresh(section: string, timezone: string): Promise<void> {
+  refresh(section: string, timezone: string, includeArchived = false): Promise<void> {
     const day = localDate(new Date(), timezone);
     const current = this.flight;
-    if (current && current.day === day && current.timezone === timezone &&
-        (current.section === "today" || section !== "today")) return current.promise;
+    // Preserve Today's blocks when upgrading an existing snapshot or request.
+    if (this.snapshot(section, timezone, day)?.view === "today") section = "today";
+    if (current && current.day === day && current.timezone === timezone) {
+      if ((current.section === "today" || section !== "today") &&
+          (current.includeArchived || !includeArchived)) return current.promise;
+      if (current.section === "today") section = "today";
+      includeArchived ||= current.includeArchived;
+    }
 
     const load = async () => {
       // A write may begin and finish while a read is in flight. Never let
@@ -110,7 +120,7 @@ export class WorkspaceCache {
           continue;
         }
         const version = this.revision;
-        const data = await bootstrap(section, null, timezone);
+        const data = await bootstrap(section, null, timezone, includeArchived);
         if (this.flight !== flight) return;
         if (data.user.id !== this.user.id) {
           this.sessionChanged();
@@ -126,7 +136,7 @@ export class WorkspaceCache {
         return;
       }
     };
-    const flight = {section, day, timezone, promise: Promise.resolve().then(load).catch(error => {
+    const flight = {section, day, timezone, includeArchived, promise: Promise.resolve().then(load).catch(error => {
       if (this.flight !== flight) return;
       if (error instanceof ApiError && error.status === 401) this.sessionChanged();
       throw error;
@@ -137,18 +147,22 @@ export class WorkspaceCache {
     return flight.promise;
   }
 
-  revalidate(section: string, timezone: string, day: string, force = false) {
+  revalidate(section: string, timezone: string, day: string, force = false, includeArchived = this.data?.includeArchived ?? false) {
     const data = this.snapshot(section, timezone, day);
     if (!data || data.view === "new-task" || (!force && Date.now() - this.fetched < 60_000)) return;
     // A background network failure leaves the last usable snapshot visible.
-    void this.refresh(section, timezone).catch(() => {});
+    void this.refresh(section, timezone, includeArchived).catch(() => {});
   }
 }
 
-export function useTaskSnapshot(cache: WorkspaceCache, section: string, timezone: string, day: string) {
+export function useTaskSnapshot(cache: WorkspaceCache, section: string, timezone: string, day: string,
+                                archiveOrSearch: boolean, taskId: string | null) {
   useSyncExternalStore(cache.subscribe, cache.version, cache.version);
+  const snapshot = cache.snapshot(section, timezone, day);
+  // Internal links to known active tasks can open immediately.
+  const includeArchived = archiveOrSearch || (!!taskId && !snapshot?.tasks.some(t => t.id === taskId && !t.archived_at));
   useEffect(() => {
-    cache.revalidate(section, timezone, day);
-  }, [cache, section, timezone, day]);
-  return cache.snapshot(section, timezone, day);
+    cache.revalidate(section, timezone, day, false, includeArchived);
+  }, [cache, section, timezone, day, includeArchived]);
+  return {snapshot, includeArchived};
 }

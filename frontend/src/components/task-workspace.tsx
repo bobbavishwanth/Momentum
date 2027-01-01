@@ -6,7 +6,7 @@ import {ResourceEditor,ResourceLinks} from "./task-resources";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import EditorPage,{useEditorRoute,MissingEditor} from "./editor-page";
-import {useTaskSnapshot, type WorkspaceCache} from "@/lib/workspace";
+import {taskLink, useTaskSnapshot, type WorkspaceCache} from "@/lib/workspace";
 import {indexSubtasks, toggleCompletion, upsert} from "@/lib/task-changes";
 import {shortTime} from "@/lib/planning";
 import TodayFocus from "./today-focus";
@@ -208,20 +208,24 @@ export default function TaskWorkspace({section,userName,userId,timezone,cache}:T
   const [search,setSearch]=useState(""),[filter,setFilter]=useState<Filter>(section==="today"?"all":"active"),[priority,setPriority]=useState<Priority|"any">("any");
   const [selectedProject,setSelectedProject]=useState<string|null>(null),[showArchivedProjects,setShowArchivedProjects]=useState(false);
   const [today,setToday]=useState(()=>localDate(new Date(),timezone));
-  const snapshot=useTaskSnapshot(cache,section,timezone,today);
+  // Search also matches archived subtask titles. Keep the input and local
+  // matches mounted while the first non-empty search upgrades the list.
+  const {snapshot,includeArchived}=useTaskSnapshot(cache,section,timezone,today,
+    filter==="archived"||!!search.trim(),taskLink(page)?id:null);
+  const needsArchive=includeArchived&&!snapshot?.includeArchived;
   const needsLoad=!snapshot || (snapshot.view==="new-task" && page!=="new-task");
   // Keep an open editor mounted while the data for a new day loads.
   const previous=useRef(snapshot);
   useEffect(()=>{if(snapshot)previous.current=snapshot;},[snapshot]);
   const data=snapshot??(page&&previous.current?.user.id===userId?previous.current:null);
   const tasks=data?.tasks??[],projects=data?.projects??[],blocks=data?.blocks??[];
-  const loading=needsLoad&&!failure&&(!page||!data);
-  const refresh=()=>cache.refresh(section,timezone);
+  const loading=!failure&&((needsLoad&&(!page||!data))||(needsArchive&&taskLink(page)&&!data?.tasks.some(t=>t.id===id)));
+  const refresh=()=>cache.refresh(section,timezone,includeArchived);
   function load(){setFailure("");void refresh().catch(e=>setFailure(message(e)));}
   useEffect(()=>{setToday(localDate(new Date(),timezone));const timer=setInterval(()=>setToday(localDate(new Date(),timezone)),60000);return()=>clearInterval(timer);},[timezone]);
   useEffect(()=>{
-    if(needsLoad)load();
-  },[cache,section,timezone,today,needsLoad]);
+    if(needsLoad||needsArchive)load();
+  },[cache,section,timezone,today,needsLoad,needsArchive]);
   useEffect(()=>{setFilter(section==="today"?"all":"active");setSearch("");setPriority("any");setSelectedProject(null);},[section]);
   const childrenByParent=useMemo(()=>indexSubtasks(tasks),[tasks]);
   async function mutate(key:string,fn:()=>Promise<void>,reload=false) {
@@ -256,7 +260,7 @@ export default function TaskWorkspace({section,userName,userId,timezone,cache}:T
     });
   }
   function archiveTask(task:Task) {
-    const reload=childrenByParent.has(task.id);
+    const reload=childrenByParent.has(task.id)||(!task.parent_task_id&&!!task.archived_at);
     void mutate(task.id,async()=>{
       const saved=await api<Task>("/tasks/"+task.id,"PATCH",{archived:!task.archived_at});
       if(!reload)cache.update(current=>({...current,tasks:upsert(current.tasks,saved)}));
@@ -329,7 +333,7 @@ export default function TaskWorkspace({section,userName,userId,timezone,cache}:T
     </div></>:<>
       {currentProject&&<div className="project-detail-actions"><button className="secondary" onClick={()=>open("edit-project",{id:currentProject.id})}><Pencil size={15}/> Edit project</button><button className="secondary" disabled={busy} onClick={()=>void saveProject({archived:!currentProject.archived_at},currentProject.id).catch(()=>{})}>{currentProject.archived_at?<RotateCcw size={15}/>:<Archive size={15}/>} {currentProject.archived_at?"Restore":"Archive"}</button><button className="secondary danger-text" onClick={()=>open("delete-project",{id:currentProject.id})}><Trash2 size={15}/>Delete</button></div>}
       {section!=="today"&&toolbar}
-      {section==="today"?<div className="today-layout"><div className="task-groups">
+      {filter==="archived"&&needsArchive?(!failure&&<p role="status">Loading archived tasks…</p>):section==="today"?<div className="today-layout"><div className="task-groups">
         <div className="today-controls">
           <h2>Tasks</h2><span className="done-count"><Check size={15}/>{completed} of {todayCount} done</span>
           <button className="icon-btn" aria-label="Search and filter tasks" aria-expanded={showTools} onClick={()=>setShowTools(!showTools)}><Search size={18}/><SlidersHorizontal size={17}/></button>

@@ -138,3 +138,48 @@ test("successful planning writes invalidate task data, reads and failures do not
   await assert.rejects(api("/time-blocks/id","DELETE"),{status:500});
   assert.equal(change.mock.callCount(),2);
 });
+
+test("default lists skip archives and direct task links request complete families", async t=>{
+  const request=t.mock.method(globalThis,"fetch",async()=>response());
+  for(const page of [null,"new-task","edit-project","edit-task","new-subtask","delete-task"]){
+    const result=await bootstrap("today",page,"UTC");
+    const body=JSON.parse(request.mock.calls.at(-1).arguments[1].body);
+    assert.equal(body.include_archived,["edit-task","new-subtask","delete-task"].includes(page));
+    assert.equal(result.includeArchived,body.include_archived);
+  }
+});
+
+test("archive upgrade retains Today and a later active refresh drops stale archives", async t=>{
+  const request=t.mock.method(globalThis,"fetch",async(_url,options)=>{
+    const body=JSON.parse(options.body);
+    assert.equal(body.view,"today");
+    return response("a",body.include_archived?"full":"active");
+  });
+  const cache=new WorkspaceCache(await bootstrap("today",null,"UTC"),assert.fail,assert.fail);
+  await Promise.all([cache.refresh("all","UTC",true),cache.refresh("projects","UTC",true)]);
+  assert.equal(request.mock.callCount(),2);
+  assert.equal(read(cache).tasks[0].title,"full");
+  cache.revalidate("all","UTC",day(),true);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(read(cache,"all").includeArchived,true);
+  await cache.refresh("inbox","UTC");
+  assert.equal(read(cache,"all").includeArchived,false);
+  assert.equal(read(cache).tasks[0].title,"active");
+});
+
+test("archive requests supersede partial loads and preserve local matches offline",async t=>{
+  const old=Promise.withResolvers();
+  const request=t.mock.method(globalThis,"fetch",async()=>response("a","full"));
+  const cache=new WorkspaceCache(initial(),assert.fail,assert.fail);
+  request.mock.mockImplementationOnce(()=>old.promise);
+  const partial=cache.refresh("today","UTC");
+  await Promise.resolve();
+  await cache.refresh("all","UTC",true);
+  old.resolve(response("a","partial"));
+  await partial;
+  assert.equal(read(cache).tasks[0].title,"full");
+  assert.equal(read(cache).includeArchived,true);
+  request.mock.mockImplementationOnce(async()=>new Response(null,{status:500}));
+  await assert.rejects(cache.refresh("all","UTC",true),{status:500});
+  assert.equal(read(cache).tasks[0].title,"full");
+});

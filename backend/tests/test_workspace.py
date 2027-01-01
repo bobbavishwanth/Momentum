@@ -69,6 +69,15 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data["tasks"], await self.call("GET", "/tasks?include_archived=true"))
         self.assertEqual((await self.bootstrap("tasks"))["tasks"], data["tasks"])
 
+    async def test_active_bootstrap_excludes_archived_families(self):
+        archived = await self.call("POST", "/tasks", {"title": "Old", "subtasks": ["Child"]})
+        await self.call("PATCH", "/tasks/" + archived["id"], {"archived": True})
+        active = await self.call("POST", "/tasks", {"title": "Active"})
+        for view in ("tasks", "today"):
+            data = await self.call("POST", "/workspace/bootstrap", {"view": view, "include_archived": False})
+            self.assertEqual(data["tasks"], [active])
+            self.assertEqual(len((await self.bootstrap(view))["tasks"]), 3)
+
     async def test_saved_zone_and_calendar_boundaries(self):
         await self.call("PATCH", "/settings", {"timezone": "America/New_York"})
         for hour in (3, 4):
