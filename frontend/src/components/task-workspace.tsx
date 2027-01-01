@@ -19,35 +19,54 @@ function message(e:unknown) {return e instanceof Error?e.message:"Something went
 type DraftStep = {key:number; title:string};
 
 function SubtaskList({rows,change,busy}:{rows:DraftStep[];change:(rows:DraftStep[])=>void;busy:boolean}){
-  const nextKey=useRef(1);
-  const list=useRef<HTMLFieldSetElement>(null);
-  function add(){
-    const key=nextKey.current++;
-    change([...rows,{key,title:""}]);
-    requestAnimationFrame(()=>list.current?.querySelector<HTMLInputElement>(`[data-step="${key}"]`)?.focus());
+  const nextKey = useRef(1);
+  const list = useRef<HTMLFieldSetElement>(null);
+  const pendingFocus = useRef<number | null>(null);
+  useEffect(() => {
+    if (pendingFocus.current === null) return;
+    list.current?.querySelector<HTMLInputElement>(`[data-step="${pendingFocus.current}"]`)?.focus();
+    pendingFocus.current = null;
+  }, [rows]);
+
+  function advance(index:number) {
+    const next = rows[index+1];
+    if (next) {
+      list.current?.querySelector<HTMLInputElement>(`[data-step="${next.key}"]`)?.focus();
+    } else if (rows[index].title.trim()) {
+      const key = nextKey.current++;
+      pendingFocus.current = key;
+      change([...rows, {key, title:""}]);
+    }
   }
+
   return <fieldset className="draft-steps" ref={list} disabled={busy}>
     <legend>Subtasks</legend>
-    {rows.map((row,i)=><div className="draft-step" key={row.key}>
-      <Circle size={15} aria-hidden="true"/>
-      <input data-step={row.key} aria-label={`Subtask ${i+1}`} placeholder="Subtask title"
-        maxLength={200} value={row.title}
-        onChange={e=>change(rows.map(r=>r.key===row.key?{...r,title:e.target.value}:r))}
-        onKeyDown={e=>{
-          if(e.key!=="Enter"||e.nativeEvent.isComposing)return;
-          e.preventDefault();
-          if(i+1<rows.length)list.current?.querySelectorAll("input")[i+1]?.focus();
-          else if(row.title.trim())add();
-        }}/>
-      <button type="button" className="icon-btn" aria-label={`Remove subtask ${i+1}`}
-        onClick={()=>change(rows.filter(r=>r.key!==row.key))}><X size={17}/></button>
-    </div>)}
-    <button className="add-step" type="button" onClick={add}><Plus size={16}/>Add subtask</button>
+    {rows.map((row,i)=>{
+      const last = i === rows.length-1;
+      return <div className="draft-step" key={row.key}>
+        <Circle size={15} aria-hidden="true"/>
+        <input data-step={row.key} aria-label={`Subtask ${i+1}`} placeholder="Type a subtask and press Enter"
+          maxLength={200} value={row.title}
+          onChange={e=>change(rows.map(r=>r.key===row.key?{...r,title:e.target.value}:r))}
+          onKeyDown={e=>{
+            if(e.key!=="Enter"||e.nativeEvent.isComposing)return;
+            e.preventDefault();
+            advance(i);
+          }}/>
+        {last ? <button type="button" className="secondary add-step" aria-label="Add subtask"
+          disabled={!row.title.trim()} onClick={()=>advance(i)}><Plus size={16}/>Add</button> :
+          <button type="button" className="icon-btn" aria-label={`Remove subtask ${i+1}`}
+            onClick={()=>{
+              pendingFocus.current = rows[i+1].key;
+              change(rows.filter(r=>r.key!==row.key));
+            }}><X size={17}/></button>}
+      </div>;
+    })}
   </fieldset>;
 }
 
 function TaskEditor({draft,projects,onClose,onSave}: {draft:TaskDraft;projects:Project[];onClose:()=>void;onSave:(data:TaskInput & {subtasks?:string[]},id?:string)=>Promise<void>}) {
-  const [steps,setSteps]=useState<DraftStep[]>([]);
+  const [steps,setSteps]=useState<DraftStep[]>([{key:0,title:""}]);
   const t=draft.task, child=Boolean(t?.parent_task_id||draft.parent);
   const [form,setForm]=useState<TaskInput>({resources:t?.resources??[],title:t?.title??"",description:t?.description??"",status:t?.status??"todo",priority:t?.priority??"none",project_id:t?.project_id??draft.parent?.project_id??draft.projectId??null,planned_date:t?.planned_date??draft.planned??null,due_date:t?.due_date??null,estimated_minutes:t?.estimated_minutes??null});
   const [busy,setBusy]=useState(false),[error,setError]=useState("");
@@ -58,7 +77,7 @@ function TaskEditor({draft,projects,onClose,onSave}: {draft:TaskDraft;projects:P
       <div className="task-writing">
       {draft.parent&&<p className="muted editor-context">Under {draft.parent.title}</p>}
       <label>Task title<input autoFocus maxLength={200} required value={form.title} onChange={e=>update("title",e.target.value)} placeholder="What do you need to do?"/></label>
-      <label>Description<textarea rows={6} maxLength={5000} value={form.description} onChange={e=>update("description",e.target.value)} placeholder="Add notes or context (optional)"/></label>
+      <label>Description<textarea rows={4} maxLength={5000} value={form.description} onChange={e=>update("description",e.target.value)} placeholder="Add notes or context (optional)"/></label>
       <fieldset className="task-priorities"><legend>Priority</legend>
         <div>{priorities.map(level=><button key={level} type="button" data-level={level}
           aria-pressed={form.priority===level} onClick={()=>update("priority",level)}>

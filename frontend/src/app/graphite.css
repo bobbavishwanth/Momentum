@@ -220,12 +220,12 @@ input,select,textarea,.inline-checkbox input,.checkbox-label input{accent-color:
 
 .draft-steps { min-width:0; padding:0; margin:0; border:0 }
 .draft-steps legend { font-size:14px; font-weight:500; padding:0 0 7px }
-.draft-step { display:flex; align-items:center; gap:10px; color:var(--muted); margin-bottom:7px }
-.draft-step svg { flex-shrink:0 }
-.draft-step input { flex:1 }
-.draft-step button:hover { color:var(--high) }
-.add-step { display:inline-flex; gap:7px; align-items:center; color:var(--muted); background:transparent; border:0; padding:8px 0; font-size:14px }
-.add-step:hover { color:var(--accent) }
+.draft-step { position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:center }
+.draft-step + .draft-step { margin-top:8px }
+.draft-step > svg { position:absolute; left:13px; color:var(--muted); pointer-events:none }
+.editor-form .draft-step input { padding-left:38px }
+.draft-step .icon-btn:hover { color:var(--high) }
+.draft-step .add-step { min-height:44px; color:var(--accent) }
 
 .resource-editor { border:0; padding:0; margin:0; min-width:0 }
 .resource-editor legend { padding:0 0 10px; font-size:14px; font-weight:500 }
