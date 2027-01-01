@@ -87,9 +87,12 @@ class Database:
                 # SQLite DDL is transactional when begun explicitly.
                 conn.execute("BEGIN IMMEDIATE")
             conn.execute("CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY)")
+            # The migration lock keeps this snapshot valid until commit.
+            applied = {
+                row["version"] for row in conn.execute("SELECT version FROM schema_migrations").fetchall()
+            }
             for migration in sorted(sql_dir.glob("*.sql")):
-                applied = self.execute(conn, "SELECT version FROM schema_migrations WHERE version = ?", (migration.name,)).fetchone()
-                if applied:
+                if migration.name in applied:
                     continue
                 # Phase-one migrations use simple statements; avoid procedural SQL here.
                 for statement in migration.read_text().split(";"):

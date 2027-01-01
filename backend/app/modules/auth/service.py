@@ -1,8 +1,9 @@
 from datetime import UTC, datetime, timedelta
+from secrets import token_hex
 from uuid import uuid4
 from app.db import Database
 from app.modules.auth.schemas import Credentials, RegisterInput
-from app.modules.auth.security import hash_password, new_token, token_hash, verify_password
+from app.modules.auth.security import N, R, P, hash_password, new_token, token_hash, verify_password
 
 class DuplicateEmail(Exception):
     pass
@@ -16,7 +17,9 @@ def now_iso() -> str:
 class AuthService:
     def __init__(self, db: Database):
         self.db = db
-        self.dummy_hash = hash_password("dummy-password-for-timing")
+        # An unknown email still runs one full scrypt verification. Only the
+        # format and cost need to match a real hash, so skip scrypt at startup.
+        self.dummy_hash = f"scrypt${N}${R}${P}${token_hex(16)}${token_hex(64)}"
 
     def register(self, payload: RegisterInput):
         user = {"id": str(uuid4()), "email": payload.email, "name": payload.name}
