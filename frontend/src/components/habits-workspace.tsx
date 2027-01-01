@@ -7,6 +7,7 @@ import {type Habit,type HabitInput,type HabitState,habitPath,errorMessage} from 
 import {localDate,prettyDate} from "@/lib/tasks";
 import {dayNames} from "@/lib/planning";
 import EditorPage,{useEditorRoute,MissingEditor} from "./editor-page";
+import {IDLE_REFRESH_MS,useVisiblePolling} from "./use-visible-polling";
 
 export function useHabits(timezone:string){
  const [state,setState]=useState<HabitState|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
@@ -17,7 +18,8 @@ export function useHabits(timezone:string){
   try{const s=await api<HabitState>(habitPath(timezone));if(serial===lastRequest.current){setState(s);setError("");}}
   catch(e){if(serial===lastRequest.current)setError(errorMessage(e));}
  },[timezone]);
- useEffect(()=>{void load();const poll=setInterval(()=>void load(),30000);const visible=()=>{if(document.visibilityState==="visible")void load();};document.addEventListener("visibilitychange",visible);return()=>{++lastRequest.current;clearInterval(poll);document.removeEventListener("visibilitychange",visible);};},[load]);
+ useEffect(()=>()=>{++lastRequest.current;},[load]);
+ useVisiblePolling(load,IDLE_REFRESH_MS);
  async function mutate(fn:()=>Promise<unknown>){
   if(mutating.current)return;mutating.current=true;++lastRequest.current;setBusy(true);setError("");
   try{await fn();try{setState(await api<HabitState>(habitPath(timezone)));}catch{setError("Saved, but refreshing failed. Click Retry.");}}

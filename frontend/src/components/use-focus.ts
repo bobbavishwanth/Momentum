@@ -2,6 +2,9 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import {api} from "@/lib/api";
 import {type FocusState,focusRemaining,errorMessage} from "@/lib/execution";
+import {IDLE_REFRESH_MS,useVisiblePolling} from "./use-visible-polling";
+
+const RUNNING_REFRESH_MS=15000;
 
 export function useFocus(timezone:string){
  const query="?"+new URLSearchParams({timezone});
@@ -17,15 +20,20 @@ export function useFocus(timezone:string){
   catch(e){if(alive.current&&serial===requestSerial.current)setError(errorMessage(e));}
  },[accept,query]);
  useEffect(()=>{
-   alive.current=true;void sync();
-   const poll=setInterval(()=>void sync(),10000),tick=setInterval(()=>setNow(performance.now()),250);
-   const visible=()=>{if(document.visibilityState==="visible")void sync();};
-   document.addEventListener("visibilitychange",visible);
-   return()=>{alive.current=false;++requestSerial.current;clearInterval(poll);clearInterval(tick);document.removeEventListener("visibilitychange",visible);};
- },[sync]);
+   alive.current=true;
+   return()=>{alive.current=false;++requestSerial.current;};
+ },[query]);
  const remaining=focusRemaining(state?.active??null,now-received.current);
- const expired=state?.active?.status==="running"&&remaining===0;
- useEffect(()=>{if(!expired)return;void sync();const timer=setInterval(()=>void sync(),2000);return()=>clearInterval(timer);},[expired,sync]);
+ const running=state?.active?.status==="running";
+ const expired=running&&remaining===0;
+ const visible=useVisiblePolling(sync,running?RUNNING_REFRESH_MS:IDLE_REFRESH_MS,expired);
+ useEffect(()=>{
+  if(!visible||!running||expired)return;
+  function tick(){if(document.visibilityState==="visible")setNow(performance.now());}
+  tick();
+  const timer=setInterval(tick,250);
+  return()=>clearInterval(timer);
+ },[expired,running,visible]);
  async function mutate(path:string,method="POST",body?:object){
   if(mutating.current)return;
   mutating.current=true;++requestSerial.current;setBusy(true);setError("");
