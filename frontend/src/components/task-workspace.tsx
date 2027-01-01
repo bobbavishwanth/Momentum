@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Archive, ArrowLeft, CalendarDays, Check, CheckCircle2, ChevronDown, Circle, Clock, Flag, Folder, ListTodo, MoreHorizontal, Plus, Search, SlidersHorizontal, X, Pencil, Trash2, RotateCcw, AlertCircle, Repeat2 } from "lucide-react";
+import {collectResources, emptyLink, type ResourceDraft} from "@/lib/task-resources";
 import {ResourceEditor,ResourceLinks} from "./task-resources";
 import Link from "next/link";
 import { api } from "@/lib/api";
@@ -71,7 +72,45 @@ function TaskEditor({draft,projects,onClose,onSave}: {draft:TaskDraft;projects:P
   const [form,setForm]=useState<TaskInput>({resources:t?.resources??[],title:t?.title??"",description:t?.description??"",status:t?.status??"todo",priority:t?.priority??"none",project_id:t?.project_id??draft.parent?.project_id??draft.projectId??null,planned_date:t?.planned_date??draft.planned??null,due_date:t?.due_date??null,estimated_minutes:t?.estimated_minutes??null});
   const [busy,setBusy]=useState(false),[error,setError]=useState("");
   function update<K extends keyof TaskInput>(k:K,v:TaskInput[K]){setForm(old=>({...old,[k]:v}));}
-  async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();setBusy(true);setError("");try{await onSave({...form,...(!t&&!child?{subtasks:steps.map(s=>s.title.trim()).filter(Boolean)}:{}),...(draft.parent&&!t?{parent_task_id:draft.parent.id}:{})},t?.id);onClose();}catch(e){setError(message(e));}finally{setBusy(false);}}
+  const [resourceDraft, setResourceDraft] = useState<ResourceDraft>(emptyLink);
+  const [resourceError, setResourceError] = useState("");
+  function editResource(draft:ResourceDraft) {
+    setResourceDraft(draft);
+    setResourceError("");
+  }
+  function readResources() {
+    try {
+      return collectResources(form.resources, resourceDraft);
+    } catch (err) {
+      setResourceError(message(err));
+      document.querySelector<HTMLElement>(".task-compose [data-resource-value]")?.focus();
+      return null;
+    }
+  }
+  function commitResource() {
+    const resources = readResources();
+    if (!resources) return false;
+    update("resources", resources);
+    editResource(emptyLink);
+    return true;
+  }
+  async function submit(e:FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (busy) return;
+    const resources = readResources();
+    if (!resources) return;
+    setBusy(true);
+    setError("");
+    try {
+      await onSave({
+        ...form, resources,
+        ...(!t && !child ? {subtasks:steps.map(s=>s.title.trim()).filter(Boolean)} : {}),
+        ...(draft.parent && !t ? {parent_task_id:draft.parent.id} : {})
+      }, t?.id);
+      onClose();
+    } catch (err) { setError(message(err)); }
+    finally { setBusy(false); }
+  }
   return <EditorPage title={t?"Edit task":child?"Add subtask":"Add task"} onClose={onClose} busy={busy}>
     <form className="editor-form task-compose" onSubmit={submit}>
       <div className="task-writing">
@@ -92,7 +131,8 @@ function TaskEditor({draft,projects,onClose,onSave}: {draft:TaskDraft;projects:P
       <label>Project<select value={form.project_id??""} disabled={child} onChange={e=>update("project_id",e.target.value||null)}><option value="">No project</option>{projects.filter(p=>!p.archived_at||p.id===form.project_id).map(p=><option key={p.id} value={p.id}>{p.name}{p.archived_at?" (archived)":""}</option>)}</select>{child&&<small className="muted">Subtasks inherit their parent's project and schedule.</small>}</label>
       {!child&&<div className="form-grid"><label>Planned date<input type="date" value={form.planned_date??""} onChange={e=>update("planned_date",e.target.value||null)}/></label><label>Due date<input type="date" value={form.due_date??""} onChange={e=>update("due_date",e.target.value||null)}/></label></div>}
       <label>Estimated minutes<input type="number" min={1} max={1440} step={1} value={form.estimated_minutes??""} onChange={e=>update("estimated_minutes",e.target.value?Number(e.target.value):null)} placeholder="Optional"/></label>
-      <ResourceEditor items={form.resources} change={items=>update("resources",items)} busy={busy}/>
+      <ResourceEditor items={form.resources} change={items=>update("resources",items)} busy={busy}
+        draft={resourceDraft} setDraft={editResource} commit={commitResource} error={resourceError}/>
       </div>
       {error&&<p className="error" role="alert">{error}</p>}
       <div className="editor-actions"><button type="button" className="secondary" onClick={onClose} disabled={busy}>Cancel</button><button type="submit" className="primary" disabled={busy||!form.title.trim()}>{busy?"Saving…":t?"Save changes":child?"Add subtask":"Create task"}</button></div>

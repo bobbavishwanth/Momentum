@@ -229,10 +229,23 @@ input,select,textarea,.inline-checkbox input,.checkbox-label input{accent-color:
 
 .resource-editor { border:0; padding:0; margin:0; min-width:0 }
 .resource-editor legend { padding:0 0 10px; font-size:14px; font-weight:500 }
-.resource-buttons,.resource-entry>div,.resource-links,.resource-links a,.resource-links summary{display:flex;align-items:center;gap:8px}
-.resource-buttons,.resource-links{flex-wrap:wrap}
-.resource-entry{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;margin-bottom:14px;color:var(--muted)}
-.resource-entry>div input{flex:1}
+.resource-input, .resource-label { position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:center }
+.resource-input > svg { position:absolute; left:13px; color:var(--muted); pointer-events:none }
+.editor-form .resource-input input { padding-left:38px }
+.resource-input .secondary { min-height:44px; color:var(--accent); align-self:start }
+.resource-editor .resource-label { margin-top:8px }
+.resource-editor .add-note { display:inline-flex; align-items:center; gap:7px; padding:10px 0 4px; color:var(--muted); font-size:14px; font-weight:500 }
+.resource-editor .add-note:hover { color:var(--accent) }
+.resource-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; margin-bottom:8px; padding:4px 5px 4px 12px; border-radius:7px; background:var(--panel); border:1px solid var(--line) }
+.resource-row > :is(a,div) { display:flex; gap:9px; align-items:center; min-width:0; font-size:14px }
+.resource-row > a { color:var(--low) }
+.resource-row > a:hover { text-decoration:underline }
+.resource-row svg { flex-shrink:0 }
+.resource-row span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.resource-row .icon-btn:last-child:enabled:hover { color:var(--high) }
+#resource-error { margin:7px 0 0; font-size:14px; color:var(--high) }
+.resource-links,.resource-links a,.resource-links summary{display:flex;align-items:center;gap:8px}
+.resource-links{flex-wrap:wrap}
 .resource-links{grid-column:1/-1;margin-top:6px;gap:5px 17px;font-size:13px;overflow-wrap:anywhere}
 .resource-links :is(a,summary){color:var(--low);padding:4px 0;gap:5px;min-width:0}
 .resource-links :is(a,summary):hover{text-decoration:underline}
