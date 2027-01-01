@@ -9,23 +9,26 @@ import {dayNames} from "@/lib/planning";
 import EditorPage,{useEditorRoute,MissingEditor} from "./editor-page";
 import {IDLE_REFRESH_MS,useVisiblePolling} from "./use-visible-polling";
 
-export function useHabits(timezone:string){
- const [state,setState]=useState<HabitState|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+type TodayHabit = Pick<Habit,"id"|"title"|"checked_today"> & Partial<Pick<Habit,"scheduled_today"|"archived_at">>;
+export function useHabits<Brief extends boolean=false>(timezone:string,summary?:Brief){
+ type Data = Brief extends true ? {today:string;habits:TodayHabit[]} : HabitState;
+ const path=habitPath(timezone)+(summary?"&summary=true":"");
+ const [state,setState]=useState<Data|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
  const lastRequest=useRef(0),mutating=useRef(false);
  const load=useCallback(async()=>{
   if(mutating.current)return;
   const serial=++lastRequest.current;
-  try{const s=await api<HabitState>(habitPath(timezone));if(serial===lastRequest.current){setState(s);setError("");}}
+  try{const s=await api<Data>(path);if(serial===lastRequest.current){setState(s);setError("");}}
   catch(e){if(serial===lastRequest.current)setError(errorMessage(e));}
- },[timezone]);
+ },[path]);
  useEffect(()=>()=>{++lastRequest.current;},[load]);
  useVisiblePolling(load,IDLE_REFRESH_MS);
  async function mutate(fn:()=>Promise<unknown>){
   if(mutating.current)return;mutating.current=true;++lastRequest.current;setBusy(true);setError("");
-  try{await fn();try{setState(await api<HabitState>(habitPath(timezone)));}catch{setError("Saved, but refreshing failed. Click Retry.");}}
+  try{await fn();try{setState(await api<Data>(path));}catch{setError("Saved, but refreshing failed. Click Retry.");}}
   finally{mutating.current=false;setBusy(false);}
  }
- function toggle(h:Habit){if(!state)return;void mutate(()=>api("/habits/"+h.id+"/check-in","PUT",{date:state.today,completed:!h.checked_today,timezone})).catch(e=>{setError(errorMessage(e));});}
+ function toggle(h:TodayHabit){if(!state)return;void mutate(()=>api("/habits/"+h.id+"/check-in","PUT",{date:state.today,completed:!h.checked_today,timezone})).catch(e=>{setError(errorMessage(e));});}
  return {state,error,setError,busy,load,mutate,toggle};
 }
 function HabitEditor({habit,timezone,onSave,onClose}:{habit:Habit|null;timezone:string;onSave:(input:HabitInput)=>Promise<void>;onClose:()=>void}){
@@ -71,7 +74,7 @@ export default function HabitsWorkspace({timezone}:{timezone:string}){
 }
 
 export function TodayHabits({timezone}:{timezone:string}){
- const {state,error,busy,load,toggle}=useHabits(timezone);
- const habits=state?.habits.filter(h=>!h.archived_at&&(h.scheduled_today||h.checked_today))??[];
+ const {state,error,busy,load,toggle}=useHabits(timezone,true);
+ const habits=state?.habits.filter(h=>!h.archived_at&&(h.scheduled_today!==false||h.checked_today))??[];
  return <section className="panel"><div className="panel-heading"><h2>Habits</h2><Repeat2 size={18}/></div><div className="upcoming-preview">{error?<p className="error" role="alert">{error} <button className="text-btn" onClick={()=>void load()}>Retry</button></p>:!state?<p className="muted">Loading habits…</p>:habits.length?habits.map(h=><button key={h.id} className="today-habit-row" disabled={busy} aria-pressed={h.checked_today} onClick={()=>toggle(h)}><span className={"milestone-check "+(h.checked_today?"done":"")}>{h.checked_today&&<Check size={12}/>}</span><span>{h.title}</span></button>):<p className="muted">No habits scheduled today.</p>}<Link className="text-btn" href="/habits">View habits →</Link></div></section>;
 }

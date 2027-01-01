@@ -4,7 +4,7 @@ import {Timer,Play,Pause} from "lucide-react";
 import {useFocus} from "./use-focus";
 import {durationText,timerText} from "@/lib/execution";
 export default function TodayFocus({timezone}:{timezone:string}){
- const {state,remaining,error,sync,mutate,busy}=useFocus(timezone);
+ const {state,remaining,error,sync,mutate,busy}=useFocus(timezone,true);
  const seconds=state?.today_focus_seconds??0;
  return <section className="panel"><div className="panel-heading"><h2>Focus</h2><Timer size={18}/></div><div className="upcoming-preview">{error?<p role="alert" className="error">{error} <button className="text-btn" onClick={()=>void sync()}>Retry</button></p>:state?<><div className="quick-timer">
     <strong>{timerText(state.active?remaining:state.preferences.focus_seconds)}</strong>

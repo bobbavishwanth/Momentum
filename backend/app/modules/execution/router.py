@@ -14,8 +14,8 @@ def service(request):
 
 
 @router.get("/focus")
-def focus_state(request: Request, timezone: str = Query(default="UTC", min_length=1, max_length=100), user: dict = Depends(require_user)):
-    return service(request).focus_state(user["id"], timezone)
+def focus_state(request: Request, timezone: str = Query(default="UTC", min_length=1, max_length=100), summary: bool = False, user: dict = Depends(require_user)):
+    return service(request).focus_state(user["id"], timezone, summary=summary)
 
 
 @router.put("/focus/preferences", dependencies=mutation)
@@ -66,8 +66,8 @@ def delete_goal(goal_id: str, request: Request, user: dict = Depends(require_use
 
 
 @router.get("/habits")
-def habits(request: Request, timezone: str = Query(default="UTC", min_length=1, max_length=100), user: dict = Depends(require_user)):
-    return service(request).habits(user["id"], timezone)
+def habits(request: Request, timezone: str = Query(default="UTC", min_length=1, max_length=100), summary: bool = False, user: dict = Depends(require_user)):
+    return service(request).habits(user["id"], timezone, summary=summary)
 
 
 @router.post("/habits", status_code=201, dependencies=mutation)

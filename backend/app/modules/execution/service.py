@@ -115,13 +115,13 @@ class Execution:
         result["elapsed_seconds"] = elapsed(session, now)
         return result
 
-    def focus_state(self, user_id, timezone="UTC"):
+    def focus_state(self, user_id, timezone="UTC", *, summary=False):
         zone = ZoneInfo(valid_timezone(get_timezone(self.db, user_id) or timezone))
         with self.db.connection() as conn:
             self.lock(conn, user_id)
             now = clock()
             active = self._active(conn, user_id, now)
-            history = self.db.execute(conn, "SELECT * FROM focus_sessions WHERE user_id=? AND status IN ('completed','stopped') ORDER BY ended_at DESC,id DESC LIMIT 100", (user_id,)).fetchall()
+            history = [] if summary else self.db.execute(conn, "SELECT * FROM focus_sessions WHERE user_id=? AND status IN ('completed','stopped') ORDER BY ended_at DESC,id DESC LIMIT 100", (user_id,)).fetchall()
             # Count all completed/stopped focus sessions ended on this local day,
             # not just the 100 rows returned in the recent history.
             today = now.astimezone(zone).date()
@@ -259,9 +259,21 @@ class Execution:
         habit.pop("user_id", None)
         return habit
 
-    def habits(self, user_id, timezone):
+    def habits(self, user_id, timezone, *, summary=False):
         today = _today(self.db, user_id, timezone)
         with self.db.connection() as conn:
+            if summary:
+                rows = self.db.execute(conn, """
+                    SELECT h.id,h.title,h.frequency,h.start_date,h.weekdays,c.local_date
+                    FROM habits h LEFT JOIN habit_checkins c
+                      ON c.habit_id=h.id AND c.user_id=h.user_id AND c.local_date=?
+                    WHERE h.user_id=? AND h.archived_at IS NULL
+                    ORDER BY h.created_at DESC,h.id
+                """, (today.isoformat(), user_id))
+                return {"today": today.isoformat(), "habits": [
+                    {"id": r["id"], "title": r["title"], "checked_today": r["local_date"] is not None}
+                    for r in rows if r["local_date"] is not None or self.scheduled(r, today)
+                ]}
             rows = self.db.execute(conn, "SELECT * FROM habits WHERE user_id=? ORDER BY created_at DESC,id", (user_id,)).fetchall()
             by_habit = {}
             if rows:

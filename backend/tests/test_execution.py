@@ -54,6 +54,9 @@ class ExecutionTests(unittest.TestCase):
                         self.assertEqual(code,201)
                         session = state["active"]
                         sid = session["id"]
+                        _,summary = await call("GET","/focus?summary=true")
+                        self.assertEqual(summary["active"],session)
+                        self.assertEqual(summary["history"],[])
                         self.assertEqual(session["target_seconds"],1800)
                         self.assertEqual(session["project_name"],"Study")
                         self.assertEqual((await call("POST","/focus/start",{}))[0],409)
@@ -140,6 +143,10 @@ class ExecutionTests(unittest.TestCase):
                             self.assertEqual(code,200)
                             self.assertEqual(item["streak"],1)
                             self.assertEqual(item["total_checkins"],1)
+                        _,summary=await call("GET","/habits?summary=true")
+                        self.assertEqual(len(summary["habits"]),2)
+                        self.assertIn({"id":hid,"title":"Practice","checked_today":True},summary["habits"])
+                        self.assertEqual((await call("GET","/habits?summary=true",cookie=other))[1]["habits"],[])
                         self.assertEqual((await call("PUT",f"/habits/{wid}/check-in",checkin("2026-12-26")))[0],200)
                         current+=timedelta(days=1)
                         self.assertEqual((await call("PUT",f"/habits/{wid}/check-in",checkin("2026-12-27")))[1]["streak"],2)

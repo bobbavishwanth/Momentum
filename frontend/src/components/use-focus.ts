@@ -6,7 +6,7 @@ import {IDLE_REFRESH_MS,useVisiblePolling} from "./use-visible-polling";
 
 const RUNNING_REFRESH_MS=15000;
 
-export function useFocus(timezone:string){
+export function useFocus(timezone:string, summary=false){
  const query="?"+new URLSearchParams({timezone});
  const [state,setState]=useState<FocusState|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false),[now,setNow]=useState(0);
  const received=useRef(0),requestSerial=useRef(0),mutating=useRef(false),alive=useRef(true);
@@ -16,9 +16,9 @@ export function useFocus(timezone:string){
  const sync=useCallback(async()=>{
   if(mutating.current)return;
   const serial=++requestSerial.current;
-  try {const next=await api<FocusState>("/focus"+query);if(alive.current&&serial===requestSerial.current&&!mutating.current)accept(next);}
+  try {const next=await api<FocusState>("/focus"+query+(summary?"&summary=true":""));if(alive.current&&serial===requestSerial.current&&!mutating.current)accept(next);}
   catch(e){if(alive.current&&serial===requestSerial.current)setError(errorMessage(e));}
- },[accept,query]);
+ },[accept,query,summary]);
  useEffect(()=>{
    alive.current=true;
    return()=>{alive.current=false;++requestSerial.current;};
