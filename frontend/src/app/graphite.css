@@ -34,7 +34,7 @@ body{font-family:Inter,"Segoe UI",Arial,sans-serif;font-size:15px}
 .page-heading{isolation:isolate;position:relative;display:flex;align-items:flex-end;justify-content:space-between;gap:12px;min-height:clamp(163px,15vw,234px);padding:62px 0 24px;margin-bottom:26px;border-bottom:1px solid var(--line)}
 .page-heading:before,.auth-story:before,.mobile-brand:before{
  content:"";position:absolute;inset:0 -2% 0 21%;z-index:-1;pointer-events:none;
- background:url('/ridge.png') center 52%/100% 100% no-repeat;mix-blend-mode:screen;
+ background:url('/ridge.webp') center 52%/100% 100% no-repeat;mix-blend-mode:screen;
  mask-image:linear-gradient(90deg,transparent,#000 33%,#000 96%,transparent)
 }
 :root[data-theme=light] :is(.page-heading,.mobile-brand):before{filter:invert(1) hue-rotate(180deg);mix-blend-mode:multiply;opacity:.7}
