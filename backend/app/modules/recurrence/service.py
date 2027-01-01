@@ -76,7 +76,9 @@ class RecurrenceService:
     def generate(self,user_id,timezone):
         # The saved preference is authoritative; browser zone is the fallback.
         zone=valid_timezone(get_timezone(self.db,user_id) or timezone)
-        today=local_today(zone)
+        return self.generate_for_day(user_id, local_today(zone))
+
+    def generate_for_day(self, user_id, today: date):
         through=today+timedelta(days=6)
         count=0
         with self.db.connection() as conn:

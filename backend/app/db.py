@@ -5,14 +5,25 @@ from pathlib import Path
 from app.config import Settings
 
 class Database:
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, *, connection=None):
+        self._connection = connection
         self.settings = settings
         self.postgres = settings.database_url.startswith(("postgresql://", "postgres://"))
         if not self.postgres and not settings.database_url.startswith("sqlite:///"):
             raise ValueError("DATABASE_URL must be sqlite:/// or postgresql://")
 
     @contextmanager
+    def transaction(self):
+        """Give cooperating services a private adapter sharing one transaction."""
+        with self.connection() as conn:
+            yield Database(self.settings, connection=conn)
+
+    @contextmanager
     def connection(self):
+        if self._connection is not None:
+            # Only the outer context commits, rolls back and closes this connection.
+            yield self._connection
+            return
         if self.postgres:
             import psycopg
             from psycopg.rows import dict_row
