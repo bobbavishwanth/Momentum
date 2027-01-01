@@ -7,10 +7,35 @@ from app.config import Settings
 class Database:
     def __init__(self, settings: Settings, *, connection=None):
         self._connection = connection
+        self._pool = None
         self.settings = settings
         self.postgres = settings.database_url.startswith(("postgresql://", "postgres://"))
         if not self.postgres and not settings.database_url.startswith("sqlite:///"):
             raise ValueError("DATABASE_URL must be sqlite:/// or postgresql://")
+
+    @contextmanager
+    def lifespan(self):
+        """Own one bounded pool per running PostgreSQL app, including startup."""
+        if not self.postgres:
+            yield
+            return
+
+        from psycopg.rows import dict_row
+        from psycopg_pool import ConnectionPool
+
+        # Start empty and release idle sessions on quiet serverless instances.
+        # Check on checkout after freezes. Never replay an in-flight transaction.
+        with ConnectionPool(
+            self.settings.database_url,
+            kwargs={"row_factory": dict_row, "prepare_threshold": None, "connect_timeout": 5},
+            min_size=0, max_size=4, max_idle=60, timeout=10, max_waiting=32,
+            check=ConnectionPool.check_connection, open=False,
+        ) as pool:
+            self._pool = pool
+            try:
+                yield
+            finally:
+                self._pool = None
 
     @contextmanager
     def transaction(self):
@@ -24,7 +49,13 @@ class Database:
             # Only the outer context commits, rolls back and closes this connection.
             yield self._connection
             return
+        if self._pool is not None:
+            # Psycopg commits or rolls back before returning the connection.
+            with self._pool.connection() as conn:
+                yield conn
+            return
         if self.postgres:
+            # Standalone scripts can still use the adapter without an app lifespan.
             import psycopg
             from psycopg.rows import dict_row
             conn = psycopg.connect(self.settings.database_url, row_factory=dict_row)

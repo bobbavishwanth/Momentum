@@ -35,9 +35,10 @@ def create_app(config: Settings = settings) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        db.initialize()
-        app.state.auth = AuthService(db)
-        yield
+        with db.lifespan():
+            db.initialize()
+            app.state.auth = AuthService(db)
+            yield
 
     production = config.environment == "production"
     app = FastAPI(title="Momentum API", version="0.6.0", lifespan=lifespan,
