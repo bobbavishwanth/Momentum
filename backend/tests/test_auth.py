@@ -44,7 +44,8 @@ class AuthTests(unittest.TestCase):
                 payload={"name":"Vishwanth","email":"Example@Example.com","password":"strong-password-2026"}
                 app=create_app(settings)
                 async with app.router.lifespan_context(app):
-                    status,_,body=await request(app,"GET","/api/v1/health")
+                    status,health_headers,body=await request(app,"GET","/api/v1/health")
+                    self.assertRegex(health_headers[b"server-timing"], rb"^app;dur=\d+\.\d{2}$")
                     self.assertEqual((status,body["status"]),(200,"ok"))
                     self.assertEqual((await request(app,"GET","/api/v1/auth/me"))[0],401)
                     self.assertEqual((await request(app,"POST","/api/v1/auth/register",payload,origin="https://evil.example"))[0],403)

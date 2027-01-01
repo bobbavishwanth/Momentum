@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from time import perf_counter
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -22,9 +23,14 @@ class PrivateResponses:
         self.app = app
 
     async def __call__(self, scope, receive, send):
+        started = perf_counter()
+
         async def private_send(message):
             if message["type"] == "http.response.start":
-                MutableHeaders(scope=message)["Cache-Control"] = "private, no-store"
+                headers = MutableHeaders(scope=message)
+                headers["Cache-Control"] = "private, no-store"
+                # Excludes cold initialization, proxy time and delivery to the browser.
+                headers.append("Server-Timing", f"app;dur={(perf_counter() - started) * 1000:.2f}")
             await send(message)
         await self.app(scope, receive, private_send)
 
