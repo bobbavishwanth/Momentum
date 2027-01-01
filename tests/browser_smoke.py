@@ -56,6 +56,9 @@ with tempfile.TemporaryDirectory() as temp:
                 tomorrow=(datetime.fromisoformat(day)+timedelta(days=1)).date().isoformat()
                 query=urlencode({"start_at":day+"T00:00:00+05:30","end_at":tomorrow+"T00:00:00+05:30"})
                 assert check("GET","/api/v1/time-blocks?"+query)[0]["id"]==block["id"]
+                data=check("POST","/api/v1/workspace/bootstrap",{"view":"today","timezone":"UTC"})
+                assert data["timezone"]=="Asia/Kolkata" and data["blocks"][0]["id"]==block["id"]
+                assert data["tasks"]==check("GET","/api/v1/tasks?include_archived=true")
                 # Phase 4: verify the new modules through the real frontend proxy.
                 goal=check("POST","/api/v1/goals",{"title":"HTTP goal","unit":"problems","baseline":0,"current_value":0,"target":10,"task_ids":[task["id"]],"milestones":[{"title":"First step"}]})
                 assert check("PATCH","/api/v1/goals/"+goal["id"]+"/progress",{"current_value":5})["current_value"]==5
@@ -100,6 +103,25 @@ with tempfile.TemporaryDirectory() as temp:
                 page.get_by_label("Password",exact=True).fill("disposable-test-password")
                 page.get_by_role("button",name="Create account",exact=True).click()
                 expect(page.get_by_role("heading",name="Today.")).to_be_visible(timeout=20000)
+                # A fresh signed-in page should render from one bootstrap without a second load.
+                requests=[]
+                def record(req):
+                    if "/api/v1/" in req.url:
+                        path=req.url.split("/api/v1/")[1].split("?")[0]
+                        if path not in ("focus", "habits"):
+                            requests.append((path, req.post_data_json["view"] if path=="workspace/bootstrap" else None))
+                page.on("request",record)
+                page.reload()
+                expect(page.get_by_role("button",name="Add task",exact=True).first).to_be_visible()
+                assert requests==[("workspace/bootstrap","today")], requests
+                requests.clear()
+                page.goto("http://localhost:3000/?page=new-task")
+                expect(page.get_by_label("Task title",exact=True)).to_be_visible()
+                assert requests==[("workspace/bootstrap","new-task")], requests
+                page.keyboard.press("Escape")
+                expect(page.get_by_role("button",name="Add task",exact=True).first).to_be_visible()
+                assert requests==[("workspace/bootstrap","new-task"),("workspace/bootstrap","today")], requests
+                page.remove_listener("request",record)
                 page.set_viewport_size({"width":390,"height":844})
                 opener=page.get_by_role("button",name="Open navigation")
                 opener.click()

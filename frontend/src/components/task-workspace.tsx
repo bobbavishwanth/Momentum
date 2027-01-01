@@ -6,7 +6,8 @@ import {ResourceEditor,ResourceLinks} from "./task-resources";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import EditorPage,{useEditorRoute,MissingEditor} from "./editor-page";
-import {type TimeBlock,rangeQuery,shortTime} from "@/lib/planning";
+import {bootstrap, type InitialWorkspace} from "@/lib/workspace";
+import {type TimeBlock,shortTime} from "@/lib/planning";
 import TodayFocus from "./today-focus";
 import {TodayHabits} from "./habits-workspace";
 import {type Task, type TaskInput, type Project, type ProjectInput, type Priority, type TaskStatus, priorities, priorityLabels, statuses, colors, localDate, relativeDate, prettyDate, completedOn, isOverdue, todayTask, nextDate, sortTasks} from "@/lib/tasks";
@@ -192,19 +193,37 @@ function TaskGroup({title,tasks,allTasks,projects,today,actions,empty}:{title:st
   return <section className="panel task-group" data-group={title}><div className="panel-heading"><h2>{title} <span className="group-count">{tasks.length}</span></h2><ListTodo size={18}/></div>{tasks.length?sortTasks(tasks).map(t=><TaskRow key={t.id} task={t} children={t.parent_task_id?[]:allTasks.filter(c=>c.parent_task_id===t.id)} projects={projects} today={today} actions={actions} sub={!!t.parent_task_id}/>):<div className="task-empty"><div className="empty-icon"><CheckCircle2 size={25}/></div><h3>{empty??"Nothing here yet"}</h3><p>{empty?"Add or plan a task to get started.":"No tasks match this view."}</p></div>}</section>;
 }
 
-export default function TaskWorkspace({section,userName,timezone}:{section:string;userName:string;timezone:string}) {
-  const [tasks,setTasks]=useState<Task[]>([]),[projects,setProjects]=useState<Project[]>([]);
-  const [loading,setLoading]=useState(true),[failure,setFailure]=useState(""),[busy,setBusy]=useState(false);
+type TaskWorkspaceProps = {
+  section:string; userName:string; userId:string; timezone:string; initial:InitialWorkspace|null;
+};
+
+export default function TaskWorkspace({section,userName,userId,timezone,initial}:TaskWorkspaceProps) {
+  const [tasks,setTasks]=useState<Task[]>(initial?.tasks??[]);
+  const [projects,setProjects]=useState<Project[]>(initial?.projects??[]);
+  const [loading,setLoading]=useState(!initial),[failure,setFailure]=useState(""),[busy,setBusy]=useState(false);
   const {page,id,query,open,close}=useEditorRoute();
   const [showTools,setShowTools]=useState(false);
   const [search,setSearch]=useState(""),[filter,setFilter]=useState<Filter>(section==="today"?"all":"active"),[priority,setPriority]=useState<Priority|"any">("any");
   const [selectedProject,setSelectedProject]=useState<string|null>(null),[showArchivedProjects,setShowArchivedProjects]=useState(false);
   const [today,setToday]=useState(()=>localDate(new Date(),timezone));
-  const [blocks,setBlocks]=useState<TimeBlock[]>([]);
-  async function refresh(){await api("/recurrence-rules/generate","POST",{timezone});const day=localDate(new Date(),timezone);const [ts,ps,bs]=await Promise.all([api<Task[]>("/tasks?include_archived=true"),api<Project[]>("/projects?include_archived=true"),section==="today"?api<TimeBlock[]>("/time-blocks?"+rangeQuery(day,1,timezone)):Promise.resolve([])]);setTasks(ts);setProjects(ps);setBlocks(bs);}
+  const [blocks,setBlocks]=useState<TimeBlock[]>(initial?.blocks??[]);
+  const dayKey=timezone+"/"+today;
+  const loadedDay=useRef(initial && initial.view!=="new-task" ? dayKey : null);
+  const directCreate=initial?.view==="new-task" && page==="new-task";
+  async function refresh(){
+    const data=await bootstrap(section,null,timezone);
+    if(data.user.id!==userId)throw new Error("Your account changed. Reload to continue.");
+    setTasks(data.tasks);
+    setProjects(data.projects);
+    setBlocks(data.blocks);
+    loadedDay.current=dayKey;
+  }
   function load(){setLoading(true);setFailure("");refresh().catch(e=>setFailure(message(e))).finally(()=>setLoading(false));}
   useEffect(()=>{setToday(localDate(new Date(),timezone));const timer=setInterval(()=>setToday(localDate(new Date(),timezone)),60000);return()=>clearInterval(timer);},[timezone]);
-  useEffect(()=>{load();},[timezone,section,today]);
+  useEffect(()=>{
+    // A direct Add Task visit only needs projects until the editor closes.
+    if(!directCreate && loadedDay.current!==dayKey)load();
+  },[dayKey,directCreate]);
   useEffect(()=>{setFilter(section==="today"?"all":"active");setSearch("");setPriority("any");setSelectedProject(null);},[section]);
   async function mutate(fn:()=>Promise<unknown>){setBusy(true);setFailure("");try{await fn();try{await refresh();}catch{setFailure("Change saved, but the workspace could not refresh. Click Retry.");}}catch(e){setFailure(message(e));throw e;}finally{setBusy(false);}}
   const safely=(fn:()=>Promise<unknown>)=>{void mutate(fn).catch(()=>{});};
