@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useContext, type ReactNode, useEffect, useRef, useState, type FormEvent } from "react";
 import { usePathname } from "next/navigation";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { 
   ArrowRight, Calendar, CalendarDays, CheckCircle2, ChevronDown, Circle, Clock, 
@@ -9,15 +10,21 @@ import {
 } from "lucide-react";
 import { api, ApiError, type User } from "@/lib/api";
 import TaskWorkspace from "@/components/task-workspace";
-import CalendarWorkspace from "@/components/calendar-workspace";
-import RecurrenceWorkspace from "@/components/recurrence-workspace";
-import FocusWorkspace from "@/components/focus-workspace";
-import GoalsWorkspace from "@/components/goals-workspace";
 import HabitsWorkspace from "@/components/habits-workspace";
-import InsightsWorkspace from "@/components/insights-workspace";
 import {browserTimezone,localDate} from "@/lib/tasks";
 
 import {bootstrap, taskSections, WorkspaceCache} from "@/lib/workspace";
+
+function SectionLoading() {
+  return <div className="page-heading muted" role="status">Loading…</div>;
+}
+
+// Today uses the tasks and habits modules immediately. Load the other views on demand.
+const CalendarWorkspace = dynamic(() => import("@/components/calendar-workspace"), { loading: SectionLoading });
+const RecurrenceWorkspace = dynamic(() => import("@/components/recurrence-workspace"), { loading: SectionLoading });
+const FocusWorkspace = dynamic(() => import("@/components/focus-workspace"), { loading: SectionLoading });
+const GoalsWorkspace = dynamic(() => import("@/components/goals-workspace"), { loading: SectionLoading });
+const InsightsWorkspace = dynamic(() => import("@/components/insights-workspace"), { loading: SectionLoading });
 
 const nav = [
   { id:"today", label:"Today", icon: Calendar, description: "Your tasks and schedule for the day.", phase:2 },
