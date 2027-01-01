@@ -124,6 +124,11 @@ class ExecutionTests(unittest.TestCase):
                         _,habit=await call("POST","/habits",{"title":"Practice","start_date":"2026-12-26"})
                         hid=habit["id"]
                         _,weekend=await call("POST","/habits",{"title":"Weekend","start_date":"2026-12-26","frequency":"weekdays","weekdays":[5,6]})
+                        with patch.object(app.state.db, "execute", wraps=app.state.db.execute) as execute:
+                            code, listing = await call("GET", "/habits")
+                            self.assertEqual(code, 200)
+                            self.assertEqual(len(listing["habits"]), 2)
+                            self.assertEqual(sum("FROM habit_checkins" in c.args[1] for c in execute.call_args_list), 1)
                         wid=weekend["id"]
                         def checkin(day, completed=True):
                             return {"date":day,"completed":completed,"timezone":"UTC"}

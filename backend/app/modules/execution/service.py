@@ -232,9 +232,10 @@ class Execution:
     def scheduled(habit, day):
         return day >= date.fromisoformat(habit["start_date"]) and (habit["frequency"] == "daily" or day.weekday() in json.loads(habit["weekdays"]))
 
-    def _habit(self, conn, row, today):
+    def _habit(self, conn, row, today, checkins=None):
         habit = dict(row)
-        checkins = {r["local_date"] for r in self.db.execute(conn, "SELECT local_date FROM habit_checkins WHERE habit_id=? AND user_id=?", (habit["id"], habit["user_id"]))}
+        if checkins is None:
+            checkins = {r["local_date"] for r in self.db.execute(conn, "SELECT local_date FROM habit_checkins WHERE habit_id=? AND user_id=?", (habit["id"], habit["user_id"]))}
         scheduled = self.scheduled(habit, today)
         streak = 0
         day = today
@@ -262,7 +263,13 @@ class Execution:
         today = _today(self.db, user_id, timezone)
         with self.db.connection() as conn:
             rows = self.db.execute(conn, "SELECT * FROM habits WHERE user_id=? ORDER BY created_at DESC,id", (user_id,)).fetchall()
-            return {"today": today.isoformat(), "habits": [self._habit(conn, r, today) for r in rows]}
+            by_habit = {}
+            if rows:
+                for item in self.db.execute(conn, "SELECT habit_id,local_date FROM habit_checkins WHERE user_id=?", (user_id,)):
+                    by_habit.setdefault(item["habit_id"], set()).add(item["local_date"])
+            return {"today": today.isoformat(), "habits": [
+                self._habit(conn, r, today, by_habit.get(r["id"], set())) for r in rows
+            ]}
 
     def save_habit(self, user_id, payload, habit_id=None):
         fields = payload.model_dump(mode="json")
