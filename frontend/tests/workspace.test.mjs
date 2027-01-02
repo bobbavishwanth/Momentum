@@ -133,6 +133,10 @@ test("successful planning writes invalidate task data, reads and failures do not
   window.addEventListener("momentum:planning-change",change);
   await api("/time-blocks?date=2026-12-25");
   await api("/time-blocks/id","PUT",{});
+  request.mock.mockImplementationOnce(async()=>Response.json({generated:0}));
+  await api("/recurrence-rules/generate","POST",{});
+  assert.equal(change.mock.callCount(),1);
+  request.mock.mockImplementationOnce(async()=>Response.json({generated:2}));
   await api("/recurrence-rules/generate","POST",{});
   request.mock.mockImplementationOnce(async()=>new Response(null,{status:500}));
   await assert.rejects(api("/time-blocks/id","DELETE"),{status:500});

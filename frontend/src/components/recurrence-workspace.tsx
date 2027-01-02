@@ -35,7 +35,16 @@ function Editor({rule,timezone,projects,onSave,onClose}:{rule:RecurrenceRule|nul
 export default function RecurrenceWorkspace({timezone}:{timezone:string}){
  const [rules,setRules]=useState<RecurrenceRule[]>([]),[projects,setProjects]=useState<Project[]>([]),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState("");
 
- async function refresh(){await api("/recurrence-rules/generate","POST",{timezone});const [r,p]=await Promise.all([api<RecurrenceRule[]>("/recurrence-rules"),api<Project[]>("/projects?include_archived=true")]);setRules(r);setProjects(p);}
+ async function refresh(){
+   // Generation writes tasks, never the rules or projects displayed here.
+   const [r,p]=await Promise.all([
+     api<RecurrenceRule[]>("/recurrence-rules"),
+     api<Project[]>("/projects?include_archived=true"),
+     api("/recurrence-rules/generate","POST",{timezone}),
+   ]);
+   setRules(r);
+   setProjects(p);
+ }
  function load(){setLoading(true);setError("");void refresh().catch(e=>setError(errorMessage(e))).finally(()=>setLoading(false));}
  useEffect(load,[timezone]);
  async function mutate(fn:()=>Promise<unknown>){setBusy(true);setError("");try{await fn();try{await refresh();}catch{setError("Saved, but refreshing failed. Click Retry.");}}finally{setBusy(false);}}
