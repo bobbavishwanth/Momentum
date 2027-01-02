@@ -10,8 +10,17 @@ export const statuses: Record<TaskStatus,string> = {todo:"To do",in_progress:"In
 export const priorityLabels: Record<Priority,string> = {none:"No priority",low:"Low",medium:"Medium",high:"High"};
 export const colors = ["#315bd7","#8b5cf6","#16a34a","#d97706","#e05252","#0d9488","#64748b"];
 export function browserTimezone():string { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; }
+// Reuse ICU formatters across task rows and calendar range calculations.
+// Keep only the last zone, so changing preferences cannot grow the cache.
+let lastZone: {name:string; formatter:Intl.DateTimeFormat} | undefined;
 export function zonedParts(value:Date,timezone=browserTimezone()):Record<string,string>{
-  return Object.fromEntries(new Intl.DateTimeFormat("en-GB",{timeZone:timezone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(value).filter(p=>p.type!=="literal").map(p=>[p.type,p.value]));
+  if(lastZone?.name!==timezone){
+    lastZone={name:timezone,formatter:new Intl.DateTimeFormat("en-GB",{
+      timeZone:timezone,year:"numeric",month:"2-digit",day:"2-digit",
+      hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"
+    })};
+  }
+  return Object.fromEntries(lastZone.formatter.formatToParts(value).filter(p=>p.type!=="literal").map(p=>[p.type,p.value]));
 }
 export function localDate(value = new Date(),timezone=browserTimezone()):string {
   const p=zonedParts(value,timezone);return [p.year,p.month,p.day].join("-");
@@ -20,7 +29,13 @@ export function shiftDate(date:string,days:number):string {
   const d=new Date(date+"T12:00:00Z");d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10);
 }
 export function relativeDate(days:number,timezone=browserTimezone()):string {return shiftDate(localDate(new Date(),timezone),days);}
-export function prettyDate(date:string|null):string { if(!date)return "";const d=new Date(date+"T12:00:00Z"); return new Intl.DateTimeFormat("en",{timeZone:"UTC",month:"short",day:"numeric",...(d.getUTCFullYear()!==new Date().getFullYear()?{year:"numeric"}:{})}).format(d); }
+const monthDay = new Intl.DateTimeFormat("en",{timeZone:"UTC",month:"short",day:"numeric"});
+const monthDayYear = new Intl.DateTimeFormat("en",{timeZone:"UTC",month:"short",day:"numeric",year:"numeric"});
+export function prettyDate(date:string|null):string {
+  if(!date)return "";
+  const d=new Date(date+"T12:00:00Z");
+  return (d.getUTCFullYear()===new Date().getFullYear()?monthDay:monthDayYear).format(d);
+}
 export function completedOn(task:Task,today:string,timezone=browserTimezone()):boolean {return Boolean(task.completed_at && localDate(new Date(task.completed_at),timezone)===today);}
 export function isOverdue(task:Task,today:string):boolean {return task.status!=="completed" && !!task.due_date && task.due_date<today;}
 export function todayTask(task:Task,today:string,timezone=browserTimezone()):boolean {return !task.archived_at && (task.status==="completed"?completedOn(task,today,timezone):Boolean(task.planned_date&&task.planned_date<=today || task.due_date&&task.due_date<=today));}
