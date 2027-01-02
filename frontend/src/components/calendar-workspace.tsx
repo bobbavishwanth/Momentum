@@ -2,7 +2,7 @@
 
 import {useEffect,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type KeyboardEvent,type PointerEvent as ReactPointerEvent} from "react";
 import {CalendarDays,ChevronLeft,ChevronRight,Clock,Link2,Plus,Repeat2} from "lucide-react";
-import Link from "next/link";
+import Link from "./workspace-link";
 import CalendarBlockEditor,{type BlockDraft} from "./calendar-block-editor";
 import {MissingEditor,useEditorRoute} from "./editor-page";
 import {api} from "@/lib/api";

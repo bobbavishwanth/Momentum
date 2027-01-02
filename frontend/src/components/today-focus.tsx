@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "./workspace-link";
 import {Timer,Play,Pause} from "lucide-react";
 import {useFocus} from "./use-focus";
 import {durationText,timerText} from "@/lib/execution";

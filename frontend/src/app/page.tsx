@@ -1,2 +1,2 @@
 import Workspace from "@/components/workspace";
-export default function Home() { return <Workspace section="today" />; }
+export default function Home() { return <Workspace />; }

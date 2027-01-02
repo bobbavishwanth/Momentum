@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Archive, ArrowLeft, CalendarDays, Check, CheckCircle2, ChevronDown, Circle, Clock, Flag, Folder, ListTodo, MoreHorizontal, Plus, Search, SlidersHorizontal, X, Pencil, Trash2, RotateCcw, AlertCircle, Repeat2 } from "lucide-react";
 import {collectResources, emptyLink, type ResourceDraft} from "@/lib/task-resources";
 import {ResourceEditor,ResourceLinks} from "./task-resources";
-import Link from "next/link";
+import Link from "./workspace-link";
 import { api } from "@/lib/api";
 import EditorPage,{useEditorRoute,MissingEditor} from "./editor-page";
 import {taskLink, useTaskSnapshot, type WorkspaceCache} from "@/lib/workspace";

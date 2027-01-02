@@ -1,8 +1,12 @@
 "use client";
 import { createContext, useContext, type ReactNode, useEffect, useRef, useState, type FormEvent } from "react";
 import { usePathname } from "next/navigation";
-import dynamic from "next/dynamic";
-import Link from "next/link";
+import CalendarWorkspace from "./calendar-workspace";
+import RecurrenceWorkspace from "./recurrence-workspace";
+import FocusWorkspace from "./focus-workspace";
+import GoalsWorkspace from "./goals-workspace";
+import InsightsWorkspace from "./insights-workspace";
+import Link from "./workspace-link";
 import { 
   ArrowRight, Calendar, CalendarDays, CheckCircle2, ChevronDown, Circle, Clock, 
   Folder, Inbox, Layers, ListTodo, LogOut, Menu, Moon, 
@@ -14,17 +18,6 @@ import HabitsWorkspace from "@/components/habits-workspace";
 import {browserTimezone,localDate} from "@/lib/tasks";
 
 import {bootstrap, taskSections, WorkspaceCache} from "@/lib/workspace";
-
-function SectionLoading() {
-  return <div className="page-heading muted" role="status">Loading…</div>;
-}
-
-// Today uses the tasks and habits modules immediately. Load the other views on demand.
-const CalendarWorkspace = dynamic(() => import("@/components/calendar-workspace"), { loading: SectionLoading });
-const RecurrenceWorkspace = dynamic(() => import("@/components/recurrence-workspace"), { loading: SectionLoading });
-const FocusWorkspace = dynamic(() => import("@/components/focus-workspace"), { loading: SectionLoading });
-const GoalsWorkspace = dynamic(() => import("@/components/goals-workspace"), { loading: SectionLoading });
-const InsightsWorkspace = dynamic(() => import("@/components/insights-workspace"), { loading: SectionLoading });
 
 const nav = [
   { id:"today", label:"Today", icon: Calendar, description: "Your tasks and schedule for the day.", phase:2 },
@@ -77,7 +70,7 @@ function Auth({ onSuccess }: { onSuccess: (user:User)=>void }) {
   </main>;
 }
 
-type PageState = {user:User; timezone:string; settings:ReactNode; cache:WorkspaceCache};
+type PageState = {section:string; user:User; timezone:string; settings:ReactNode; cache:WorkspaceCache};
 const PageContext = createContext<PageState|null>(null);
 
 // Keep authentication, preferences and navigation mounted between App Router pages.
@@ -174,7 +167,7 @@ export function WorkspaceShell({children}:{children:ReactNode}) {
   if(!user&&failure) return <div className="loading"><Brand/><p role="alert">{failure}</p><button className="primary" onClick={load}>Try again</button></div>;
   if(!user||!cache) return <Auth onSuccess={load}/>;
   const initials=user.name.trim().split(/\s+/).slice(0,2).map(s=>s[0]?.toUpperCase()).join("");
-  const settings=<>
+  const settings=section==="settings"&&<>
           <div className="page-heading"><div><h1>Settings<span className="brand-dot">.</span></h1><p className="muted">Manage your workspace and preferences.</p></div></div>
           <section className="panel settings-panel"><h2>Account</h2><p><strong>{user.name}</strong></p><p className="muted">{user.email}</p><button className="secondary" onClick={signOut} disabled={signingOut}><LogOut size={17}/>{signingOut?"Signing out…":"Sign out"}</button></section>
           <section className="panel settings-panel"><h2>Appearance</h2><p className="muted">Choose a theme for this browser.</p><button className="secondary" onClick={toggleTheme}>{night?<Sun size={17}/>:<Moon size={17}/>}Use {night?"light":"dark"} theme</button></section>
@@ -198,7 +191,7 @@ export function WorkspaceShell({children}:{children:ReactNode}) {
     </aside>
     <main className="workspace-main" inert={menu}>
       <header className="topbar"><div className="breadcrumb"><button ref={opener} aria-expanded={menu} aria-controls="workspace-nav" className="icon-btn mobile-menu" onClick={()=>setMenu(true)} aria-label="Open navigation"><Menu size={23}/></button><Brand/></div><button className="icon-btn" aria-label={night?"Use light theme":"Use dark theme"} onClick={toggleTheme}>{night?<Sun size={20}/>:<Moon size={20}/>}</button></header>
-      <PageContext.Provider value={{user,timezone,settings,cache}}>
+      <PageContext.Provider value={{section,user,timezone,settings,cache}}>
         <div className="page-content" key={section}>
           <div className="graphite-date">{new Intl.DateTimeFormat("en-GB",{timeZone:timezone,weekday:"long",month:"long",day:"numeric"}).format(new Date())}</div>
           {failure&&<p className="error" role="alert">{failure}</p>}
@@ -209,10 +202,10 @@ export function WorkspaceShell({children}:{children:ReactNode}) {
   </div>;
 }
 
-export default function Workspace({section}:{section:string}) {
+export default function Workspace() {
   const context=useContext(PageContext);
   if(!context)return null;
-  const {user,timezone,settings,cache}=context;
+  const {section,user,timezone,settings,cache}=context;
   return <>
         {taskSections.includes(section)?<TaskWorkspace section={section} userName={user.name} userId={user.id} timezone={timezone} cache={cache}/>:section==="calendar"?<CalendarWorkspace timezone={timezone}/>:section==="recurring"?<RecurrenceWorkspace timezone={timezone}/>:section==="focus"?<FocusWorkspace timezone={timezone}/>:section==="goals"?<GoalsWorkspace/>:section==="habits"?<HabitsWorkspace timezone={timezone}/>:section==="insights"?<InsightsWorkspace timezone={timezone}/>:settings}
   </>;

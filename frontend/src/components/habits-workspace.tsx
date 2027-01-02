@@ -1,6 +1,6 @@
 "use client";
 import {useCallback,useEffect,useRef,useState,type FormEvent} from "react";
-import Link from "next/link";
+import Link from "./workspace-link";
 import {Archive,Check,Flame,Pencil,Plus,Repeat2,RotateCcw,Trash2} from "lucide-react";
 import {api} from "@/lib/api";
 import {type Habit,type HabitInput,type HabitState,habitPath,errorMessage} from "@/lib/execution";

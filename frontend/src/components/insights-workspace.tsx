@@ -1,6 +1,6 @@
 "use client";
 import {useEffect,useState} from "react";
-import Link from "next/link";
+import Link from "./workspace-link";
 import {CalendarDays,CheckCircle2,ChevronLeft,ChevronRight,Clock,RefreshCw,Repeat2,Target,Timer,TrendingUp} from "lucide-react";
 import {api} from "@/lib/api";
 import {localDate,prettyDate} from "@/lib/tasks";
