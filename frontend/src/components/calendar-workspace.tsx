@@ -5,6 +5,7 @@ import {CalendarDays,ChevronLeft,ChevronRight,Clock,Link2,Plus,Repeat2} from "lu
 import Link from "./workspace-link";
 import CalendarBlockEditor,{type BlockDraft} from "./calendar-block-editor";
 import {MissingEditor,useEditorRoute} from "./editor-page";
+import type {WorkspaceCache} from "@/lib/workspace";
 import {api} from "@/lib/api";
 import {googleAuthorizationURL,googleImportResult} from "@/lib/google-calendar";
 import {
@@ -52,7 +53,7 @@ function position(start:number,end:number):CSSProperties {
   return {top,height};
 }
 
-export default function CalendarWorkspace({timezone}:{timezone:string}){
+export default function CalendarWorkspace({timezone,cache}:{timezone:string;cache:WorkspaceCache}){
   const {page,id,query,open,close}=useEditorRoute();
   const routeDate=query.get("date")??"";
   const routeView=useRef(query.get("mode"));
@@ -113,20 +114,22 @@ export default function CalendarWorkspace({timezone}:{timezone:string}){
     setError("");
     async function load(){
       try{
-        await api("/recurrence-rules/generate","POST",{timezone});
-        const [nextBlocks,nextTasks,nextProjects]=await Promise.all([
-          api<TimeBlock[]>("/time-blocks?"+requestKey),
-          api<Task[]>("/tasks?include_archived=true"),
-          api<Project[]>("/projects?include_archived=true"),
+        const [data,rangeBlocks]=await Promise.all([
+          cache.calendarData(timezone),
+          days===1 && start===today ? null : api<TimeBlock[]>("/time-blocks?"+requestKey),
         ]);
-        if(active){setBlocks(nextBlocks);setTasks(nextTasks);setProjects(nextProjects);}
+        if(active){
+          setBlocks(rangeBlocks??data.blocks);
+          setTasks(data.tasks);
+          setProjects(data.projects);
+        }
       }catch(error){
         if(active){setError(problem(error));setBlocks([]);}
       }finally{if(active)setLoaded(loadKey);}
     }
     void load();
     return ()=>{active=false;};
-  },[viewReady,requestKey,loadKey,timezone]);
+  },[viewReady,requestKey,loadKey,timezone,cache,days,start,today]);
   useEffect(()=>{
     const timer=setInterval(()=>setNow(new Date()),60000);
     return ()=>clearInterval(timer);

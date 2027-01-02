@@ -207,6 +207,6 @@ export default function Workspace() {
   if(!context)return null;
   const {section,user,timezone,settings,cache}=context;
   return <>
-        {taskSections.includes(section)?<TaskWorkspace section={section} userName={user.name} userId={user.id} timezone={timezone} cache={cache}/>:section==="calendar"?<CalendarWorkspace timezone={timezone}/>:section==="recurring"?<RecurrenceWorkspace timezone={timezone}/>:section==="focus"?<FocusWorkspace timezone={timezone}/>:section==="goals"?<GoalsWorkspace/>:section==="habits"?<HabitsWorkspace timezone={timezone}/>:section==="insights"?<InsightsWorkspace timezone={timezone}/>:settings}
+        {taskSections.includes(section)?<TaskWorkspace section={section} userName={user.name} userId={user.id} timezone={timezone} cache={cache}/>:section==="calendar"?<CalendarWorkspace timezone={timezone} cache={cache}/>:section==="recurring"?<RecurrenceWorkspace timezone={timezone}/>:section==="focus"?<FocusWorkspace timezone={timezone}/>:section==="goals"?<GoalsWorkspace/>:section==="habits"?<HabitsWorkspace timezone={timezone}/>:section==="insights"?<InsightsWorkspace timezone={timezone}/>:settings}
   </>;
 }

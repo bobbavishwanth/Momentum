@@ -183,3 +183,28 @@ test("archive requests supersede partial loads and preserve local matches offlin
   await assert.rejects(cache.refresh("all","UTC",true),{status:500});
   assert.equal(read(cache).tasks[0].title,"full");
 });
+
+test("calendar generates tasks and loads archived links once, preserving Today on return",async t=>{
+  const request=t.mock.method(globalThis,"fetch",async(url,options)=>{
+    assert.equal(url,"/api/v1/workspace/bootstrap");
+    assert.deepEqual(JSON.parse(options.body),{view:"today",include_archived:true,timezone:"UTC"});
+    return response();
+  });
+  const cache=new WorkspaceCache(initial(),assert.fail,assert.fail);
+  const [first,second]=await Promise.all([cache.calendarData("UTC"),cache.calendarData("UTC")]);
+  assert.equal(first,second);
+  assert.equal(await cache.calendarData("UTC"),read(cache));
+  assert.equal(request.mock.callCount(),1);
+  cache.invalidate();
+  await cache.calendarData("UTC");
+  assert.equal(request.mock.callCount(),2);
+});
+
+test("calendar cannot use a different account's bootstrap",async t=>{
+  t.mock.method(globalThis,"fetch",async()=>response("other"));
+  const changed=t.mock.fn();
+  const cache=new WorkspaceCache(initial("shell"),changed,assert.fail);
+  await assert.rejects(cache.calendarData("UTC"),/retry/);
+  assert.equal(changed.mock.callCount(),1);
+  assert.equal(read(cache),null);
+});

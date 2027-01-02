@@ -147,6 +147,19 @@ export class WorkspaceCache {
     return flight.promise;
   }
 
+  // Calendar needs archived names for older linked blocks. The same bootstrap
+  // generates occurrences and includes projects, so a separate POST and two
+  // list requests would be redundant. Keep Today's snapshot usable on return.
+  async calendarData(timezone: string) {
+    const day = localDate(new Date(), timezone);
+    const cached = this.snapshot("today", timezone, day);
+    if (cached?.includeArchived && Date.now() - this.fetched < 60_000) return cached;
+    await this.refresh("today", timezone, true);
+    const data = this.snapshot("today", timezone, day);
+    if (!data?.includeArchived) throw new Error("Calendar data changed. Please retry.");
+    return data;
+  }
+
   revalidate(section: string, timezone: string, day: string, force = false, includeArchived = this.data?.includeArchived ?? false) {
     const data = this.snapshot(section, timezone, day);
     if (!data || data.view === "new-task" || (!force && Date.now() - this.fetched < 60_000)) return;
